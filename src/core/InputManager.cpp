@@ -1,4 +1,4 @@
-#include "InputManager.h"
+﻿#include "InputManager.h"
 #include "hal/Pad.h"
 #include "hal/Touch.h"
 #include "hal/Window.h"
@@ -21,6 +21,7 @@
 #include "ecs/components/Selectable.h"
 #include "ecs/components/Resource.h"
 #include "ecs/components/Worker.h"
+#include "ecs/components/WorldJob.h"
 #include "ecs/components/Health.h"
 #include "ecs/components/Combat.h"
 #include "ecs/components/Monk.h"
@@ -32,6 +33,10 @@
 #include "core/ConfigManager.h"
 #include "core/Hotkeys.h"
 #include "core/Strings.h"
+#include "core/Treeman.h"
+#include "core/Gorynych.h"
+#include "core/TrojanHorse.h"
+#include "ecs/TransportCombat.h"
 #include "ecs/Garrisons.h"
 #include "ecs/Relics.h"
 #include "ecs/Trade.h"
@@ -95,6 +100,13 @@ bool Shoots(const entt::registry& registry, entt::entity building) {
 // target is too far away to attack.") or within its least range, or 0.
 constexpr int kTooFar = 3068;
 constexpr int kTooClose = 3067;
+bool isArmed(const entt::registry& registry, entt::entity entity)
+{
+  return registry.all_of<ECS::Components::Combat>(entity) &&
+    (!ECS::transport_combat::isHorse(registry, entity) ||
+      ECS::transport_combat::fightingRules(registry, entity) != nullptr);
+}
+
 int OutOfReach(const entt::registry& registry, entt::entity attacker, entt::entity target) {
     const auto* rules = ECS::Combat::FightingRules(registry, attacker);
     if (rules == nullptr) return 0;
@@ -200,11 +212,22 @@ void InputManager::GivePendingOrder(ECS::Simulation& sim, float x, float y) {
         if (!picked.get<ECS::Components::Selectable>(e).is_selected) continue;
         if (picked.get<ECS::Components::Owner>(e).player_id != Core::LocalPlayer()) continue;
         if (registry.all_of<ECS::Components::Building>(e)) continue;
-        if (fighters_only && !registry.all_of<ECS::Components::Combat>(e)) continue;
+        if (fighters_only && !isArmed(registry, e)) continue;
         if (order == PendingOrder::Repair && !registry.all_of<ECS::Components::Worker>(e)) continue;
         units.push_back(e);
     }
     if (units.empty()) return;
+
+    if (order == PendingOrder::PlantTree) {
+        const bool append = (SDL_GetModState() & KMOD_SHIFT) != 0;
+        const int tileX = Physics::TileOf(Fixed32(x)), tileY = Physics::TileOf(Fixed32(y));
+        CommandQueue::Get().PushCommand(PlantLayoutCommand{units,
+            isPlantDrag ? plantFromX : tileX, isPlantDrag ? plantFromY : tileY,
+            tileX, tileY, plantShape, append, Core::LocalPlayer(), plantKind, plantHeight, m_waterWidth});
+        isPlantDrag = false;
+        if (append) pending_order = PendingOrder::PlantTree;
+        return;
+    }
 
     if (order == PendingOrder::Patrol) {
         CommandQueue::Get().PushCommand(
@@ -739,6 +762,9 @@ void InputManager::UpdateIntent(ECS::Simulation& sim, Rendering::Renderer& rende
         intent = Intent::Place;
         Rendering::UIRenderer::SetWorldHint(3052);
         return;
+    case PendingOrder::PlantTree:
+        intent = Intent::Place;
+        return;
     case PendingOrder::Flare:
         intent = Intent::Signal;
         Rendering::UIRenderer::SetWorldHint(3097);
@@ -769,7 +795,7 @@ void InputManager::UpdateIntent(ECS::Simulation& sim, Rendering::Renderer& rende
     auto& registry = sim.GetRegistry();
     // The pointer in the world's unzoomed pixels, as a click takes it.
     const float zoom = renderer.camera_zoom > 0.0f ? renderer.camera_zoom : 1.0f;
-    const auto wc = Rendering::Ground::Pick(sim.GetGrid(), renderer.camera_x + static_cast<float>(mx) / zoom,
+    const auto wc = Rendering::Ground::Pick(Rendering::Ground::SeenGrid(sim), renderer.camera_x + static_cast<float>(mx) / zoom,
                                             renderer.camera_y + static_cast<float>(my) / zoom);
     const float x = static_cast<float>(wc.first);
     const float y = static_cast<float>(wc.second);
@@ -794,7 +820,7 @@ void InputManager::UpdateIntent(ECS::Simulation& sim, Rendering::Renderer& rende
         if (const auto* monk = registry.try_get<ECS::Components::Monk>(e)) {
             monks = true;
             faithful = faithful || monk->faith >= Fixed32(100);
-        } else if (registry.all_of<ECS::Components::Combat>(e) || ECS::Packing::Packed(registry, e)) {
+        } else if (isArmed(registry, e) || ECS::Packing::Packed(registry, e)) {
             fighters = true;
         }
     }
@@ -888,7 +914,7 @@ void InputManager::UpdateIntent(ECS::Simulation& sim, Rendering::Renderer& rende
     // -- but not a transport the selection can board.
     if (villagers && site == nullptr && wounded &&
         (ship || one_of({kSiegeClass, kPackedClass, kUnpackedSiegeClass, kSiegeShipClass}))) {
-        const bool boards = cls == kTransportClass && mine &&
+        const bool boards = ECS::Garrisons::IsTransport(registry, nearest) && mine &&
                             any([&](entt::entity e) { return ECS::Garrisons::Accepts(registry, nearest, e); });
         if (!boards) {
             intent = Intent::Work;
@@ -931,6 +957,11 @@ void InputManager::UpdateIntent(ECS::Simulation& sim, Rendering::Renderer& rende
         } else if (!anyone) {
             Rendering::UIRenderer::SetWorldHint(resource_hint(false));
         }
+        return;
+    }
+    if (identity != nullptr && gaia &&
+        (identity->unit_id == treeman::wildUnitId || identity->unit_id == gorynych::wildUnitId)) {
+        Rendering::UIRenderer::setWorldUnitHint(identity->unit_id);
         return;
     }
     // Sheep, Gaia's or the player's: villagers herd them in for food.
@@ -1002,10 +1033,12 @@ void InputManager::UpdateIntent(ECS::Simulation& sim, Rendering::Renderer& rende
     // boards; a wounded unit for a monk to heal -- not the one monk
     // selected hovering itself.
     if (friendly && site == nullptr && health != nullptr) {
-        if (mine && cls == kTransportClass &&
+        if (mine && ECS::Garrisons::IsTransport(registry, nearest) &&
             any([&](entt::entity e) { return ECS::Garrisons::Accepts(registry, nearest, e); })) {
             intent = Intent::Board;
-            Rendering::UIRenderer::SetWorldHint(3906);
+            if (identity != nullptr && identity->unit_id == trojan_horse::unitId)
+              Rendering::UIRenderer::setWorldUnitHint(trojan_horse::unitId);
+            else Rendering::UIRenderer::SetWorldHint(3906);
         } else if (monks && wounded && !ship &&
                    !one_of({kSiegeClass, kPackedClass, kUnpackedSiegeClass, kSiegeShipClass}) &&
                    any([&](entt::entity e) { return e != nearest && registry.all_of<ECS::Components::Monk>(e); })) {
@@ -1154,6 +1187,30 @@ void InputManager::RunCommand(ECS::Simulation& sim, const Rendering::UIRenderer:
     case Rendering::UIRenderer::Action::Repair:
         pending_order = PendingOrder::Repair;
         break;
+    case Rendering::UIRenderer::Action::PlantTree:
+    case Rendering::UIRenderer::Action::Earthwork:
+        pending_order = PendingOrder::PlantTree;
+        plantShape = static_cast<Core::PlantShape>(cmd.choice);
+        plantKind = cmd.jobKind;
+        plantHeight = cmd.height;
+        m_waterWidth = cmd.m_width;
+        isPlantDrag = false;
+        break;
+    case Rendering::UIRenderer::Action::CancelPlanting: {
+        std::vector<entt::entity> sites;
+        for (const auto worker : registry.view<ECS::Components::WorldJobQueue,
+                ECS::Components::Selectable, ECS::Components::Owner>()) {
+            if (!registry.get<ECS::Components::Selectable>(worker).is_selected ||
+                registry.get<ECS::Components::Owner>(worker).player_id != Core::LocalPlayer()) continue;
+            const auto& queue = registry.get<ECS::Components::WorldJobQueue>(worker);
+            for (uint16_t i = 0; i < queue.count; ++i) sites.push_back(queue.sites[i]);
+        }
+        std::sort(sites.begin(), sites.end());
+        sites.erase(std::unique(sites.begin(), sites.end()), sites.end());
+        for (const auto site : sites)
+            CommandQueue::Get().PushCommand(CancelWorldJobCommand{site, Core::LocalPlayer()});
+        break;
+    }
     case Rendering::UIRenderer::Action::LockGate: {
         // Every selected gate of the player's, locked or unlocked as the
         // button says.
@@ -1279,6 +1336,7 @@ void InputManager::RunCommand(ECS::Simulation& sim, const Rendering::UIRenderer:
         break;
     case Rendering::UIRenderer::Action::CancelOrder:
         placing_building = false;
+        isPlantDrag = false;
         wall_drag = false;
         pending_order = PendingOrder::None;
         break;
@@ -1385,6 +1443,7 @@ void InputManager::ProcessEvent(const SDL_Event& event, ECS::Simulation& sim, Re
             // to be placed, an order waiting for its target, a build menu.
             if (placing_building || pending_order != PendingOrder::None) {
                 placing_building = false;
+                isPlantDrag = false;
                 wall_drag = false;
                 pending_order = PendingOrder::None;
             } else {
@@ -1563,7 +1622,13 @@ void InputManager::ProcessEvent(const SDL_Event& event, ECS::Simulation& sim, Re
 
             // A standing order waiting for its target takes this click.
             if (pending_order != PendingOrder::None) {
-                const auto wc = Rendering::Ground::Pick(sim.GetGrid(), ax + cam_x, ay + cam_y);
+                const auto wc = Rendering::Ground::Pick(Rendering::Ground::SeenGrid(sim), ax + cam_x, ay + cam_y);
+                if (pending_order == PendingOrder::PlantTree) {
+                    isPlantDrag = true;
+                    plantFromX = Physics::TileOf(Fixed32(wc.first));
+                    plantFromY = Physics::TileOf(Fixed32(wc.second));
+                    return;
+                }
                 GivePendingOrder(sim, static_cast<float>(wc.first), static_cast<float>(wc.second));
                 return;
             }
@@ -1571,7 +1636,7 @@ void InputManager::ProcessEvent(const SDL_Event& event, ECS::Simulation& sim, Re
             // With a building chosen from the build menu, the next click on the
             // world places it.
             if (placing_building) {
-                const auto wc = Rendering::Ground::Pick(sim.GetGrid(), ax + cam_x, ay + cam_y);
+                const auto wc = Rendering::Ground::Pick(Rendering::Ground::SeenGrid(sim), ax + cam_x, ay + cam_y);
                 // The tile under the cursor: tiles are centred on whole
                 // numbers. Anything but a wall goes down with its middle there.
                 int gx = static_cast<int>(std::floor(wc.first + 0.5));
@@ -1626,7 +1691,7 @@ void InputManager::ProcessEvent(const SDL_Event& event, ECS::Simulation& sim, Re
             drag_screen_y = event.button.y;
         }
         else if (event.button.button == SDL_BUTTON_RIGHT) {
-            auto wc = Rendering::Ground::Pick(sim.GetGrid(), ax + cam_x, ay + cam_y);
+            auto wc = Rendering::Ground::Pick(Rendering::Ground::SeenGrid(sim), ax + cam_x, ay + cam_y);
             // On the mini-map, an order goes to the point of the map it shows:
             // the selected units move to it (with Shift, a waypoint), a
             // building's gather point goes there. Nothing is picked as a target.
@@ -1667,6 +1732,14 @@ void InputManager::ProcessEvent(const SDL_Event& event, ECS::Simulation& sim, Re
                     const auto& at = registry.get<ECS::Components::Transform>(art).position;
                     click_x = at.x.ToFloat();
                     click_y = at.y.ToFloat();
+                    const auto* identity = registry.try_get<ECS::Components::Identity>(art);
+                    const auto* owner = registry.try_get<ECS::Components::Owner>(art);
+                    if (identity != nullptr && identity->unit_id == gorynych::wildUnitId &&
+                        owner != nullptr && owner->player_id == Core::PLAYER_GAIA)
+                    {
+                      // Approach the dragon's ground position, not the lifted sprite's screen position.
+                      wc = {click_x, click_y};
+                    }
                 }
             }
             int gx = static_cast<int>(std::floor(wc.first + 0.5));
@@ -1982,6 +2055,11 @@ void InputManager::ProcessEvent(const SDL_Event& event, ECS::Simulation& sim, Re
                 // Never one's own: that takes a force-attack.
                 if (const auto* owner = registry.try_get<ECS::Components::Owner>(h)) {
                     if (owner->player_id == Core::LocalPlayer()) continue;
+                    if (owner->player_id == Core::PLAYER_GAIA)
+                    {
+                      const auto* identity = registry.try_get<ECS::Components::Identity>(h);
+                      if (identity != nullptr && identity->unit_id == gorynych::wildUnitId) continue;
+                    }
                 }
                 auto& t = hp_view.get<ECS::Components::Transform>(h);
                 const float dx = click_x - t.position.x.ToFloat();
@@ -2082,7 +2160,7 @@ void InputManager::ProcessEvent(const SDL_Event& event, ECS::Simulation& sim, Re
                            (registry.any_of<ECS::Components::Combat, ECS::Components::Monk>(e) ||
                             ECS::Packing::Packed(registry, e)) &&
                            e != target_enemy) {
-                    if (const int why = registry.all_of<ECS::Components::Combat>(e)
+                    if (const int why = isArmed(registry, e)
                                             ? OutOfReach(registry, e, target_enemy) : 0;
                         why != 0) {
                         refusal = why;
@@ -2130,6 +2208,14 @@ void InputManager::ProcessEvent(const SDL_Event& event, ECS::Simulation& sim, Re
         }
     }
     else if (event.type == SDL_MOUSEBUTTONUP) {
+        if (event.button.button == SDL_BUTTON_LEFT && isPlantDrag) {
+            const auto wc = Rendering::Ground::Pick(Rendering::Ground::SeenGrid(sim),
+                cam_x + static_cast<float>(event.button.x) / zoom,
+                cam_y + static_cast<float>(event.button.y) / zoom);
+            GivePendingOrder(sim, wc.first, wc.second);
+            isPlantDrag = false;
+            return;
+        }
         if (event.button.button == SDL_BUTTON_LEFT && minimap_dragging) {
             minimap_dragging = false;
             return;  // the press was consumed by the minimap, so is the release
@@ -2144,7 +2230,7 @@ void InputManager::ProcessEvent(const SDL_Event& event, ECS::Simulation& sim, Re
             wall_drag = false;
             placing_building = false;
             const auto wc = Rendering::Ground::Pick(
-                sim.GetGrid(), static_cast<float>(event.button.x) / zoom + cam_x,
+                Rendering::Ground::SeenGrid(sim), static_cast<float>(event.button.x) / zoom + cam_x,
                 static_cast<float>(event.button.y) / zoom + cam_y);
             const int gx = static_cast<int>(std::floor(wc.first + 0.5));
             const int gy = static_cast<int>(std::floor(wc.second + 0.5));
@@ -2184,7 +2270,7 @@ void InputManager::ProcessEvent(const SDL_Event& event, ECS::Simulation& sim, Re
                 // pointer, or else the nearest building or object on the
                 // ground there, and among equals the frontmost. Units are
                 // found only by their art.
-                const auto wc = Rendering::Ground::Pick(sim.GetGrid(), dex + cam_x, dey + cam_y);
+                const auto wc = Rendering::Ground::Pick(Rendering::Ground::SeenGrid(sim), dex + cam_x, dey + cam_y);
                 entt::entity best = entt::null;
                 float best_dist = 0.0f;
                 float best_depth = 0.0f;
@@ -2310,7 +2396,7 @@ void InputManager::ProcessEvent(const SDL_Event& event, ECS::Simulation& sim, Re
                     const float asx = sp.x - cam_x;
                     // Where it is drawn: on a hill, higher up the screen.
                     const float asy = sp.y - cam_y -
-                        Rendering::Ground::HeightPx(sim.GetGrid(), t.position.x.ToFloat(),
+                        Rendering::Ground::HeightPx(Rendering::Ground::SeenGrid(sim), t.position.x.ToFloat(),
                                                     t.position.y.ToFloat());
                     if (asx < x1 || asx > x2 || asy < y1 || asy > y2) continue;
                     (registry.all_of<ECS::Components::Building>(e) ? buildings : units).push_back(e);

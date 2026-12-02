@@ -1,4 +1,4 @@
-#include "verify/Harness.h"
+﻿#include "verify/Harness.h"
 
 #include <cstdlib>
 #include <string>
@@ -24,6 +24,16 @@ int Run(int ticks) {
         return wanted.empty() || wanted.find("," + std::string(name) + ",") != std::string::npos;
     };
     bool ok = true;
+    if (runs("rivers")) ok &= CheckRivers();
+    if (runs("rivernet")) ok &= CheckRiversNetwork();
+    if (runs("treeman")) ok &= CheckTreeman();
+    if (runs("transport")) ok &= CheckTransport();
+    if (runs("gorynych")) ok &= CheckGorynych();
+    if (runs("worldjobs")) ok &= CheckWorldJobs();
+    if (runs("earthworks")) ok &= CheckEarthworks();
+    if (runs("earthnet")) ok &= CheckEarthworksNetwork();
+    if (runs("forestnet")) ok &= CheckForestNetwork();
+    if (runs("compatibility")) ok &= CheckCompatibility();
     if (runs("entities")) ok &= CheckDeterminism(ticks);
     if (runs("gathering")) ok &= CheckGathering();
     if (runs("dropoff")) ok &= CheckDropoff();

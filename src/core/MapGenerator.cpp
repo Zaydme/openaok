@@ -1,4 +1,4 @@
-#include "MapGenerator.h"
+﻿#include "MapGenerator.h"
 #include "core/Cliffs.h"
 #include "core/Connections.h"
 #include "core/LandGenerator.h"

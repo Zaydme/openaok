@@ -1,4 +1,4 @@
-#include "AnimationSystem.h"
+﻿#include "AnimationSystem.h"
 
 #include <algorithm>
 #include "ecs/Felling.h"

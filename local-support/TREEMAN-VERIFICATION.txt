@@ -1,0 +1,65 @@
+[Russian version](TREEMAN-VERIFICATION_ru.txt)
+
+Walking Tree verification, 2026-11-06
+
+Branch: treeman-unit, base: 3fffce8.
+Build: C++20, Windows x64, Release; Build-Native.ps1 -Jobs 8 completed successfully.
+SHA-256 of OpenAoK.exe:
+61a87993d199624e15d85f4a7c4794f3cccaec22962b1938533e186f4ae51a07
+
+Before implementation, the new check ended with:
+  treeman=walking tree is not registered
+Before adding wild treants, the check ended with:
+  treeman=wild walking tree is not registered
+After implementation: python local-support/Verify-Treeman.py — 15/15, exit 0.
+Checked 260 SLP frames, the villager button, rejection of orders to another
+player's villager, wood/gold payment and refunds, tile reservation, waiting
+for population space, fighter creation and tile release, movement, the hit
+on frame 12 (960 ms), damage, death, population release, custom remains,
+save/load during and after growing, recording/replay, and identical growing
+on two TCP participants.
+On all 15 standard random map types, checked 10 neutral treants:
+land placement away from starting bases, no attacks, and no gatherable resources.
+Checked taming by the nearest player, equal distance between two claimants,
+free joining, population accounting above the limit, and no repeated claiming
+by approaching. Revealing the whole map alone does not tame them.
+Checked saves before and after taming, continuing after loading, recording
+a move order toward a wild treant and replaying the result, and orders from
+both TCP participants with growing and taming for each.
+The network test used loopback on one computer.
+
+Full run: 125/128. No new failures compared with the mod baseline of 125/128.
+The three original failures remain:
+  ai=a hardest computer player reached the Feudal Age late
+  scenario=DEMO.SCN unread: cannot open the file
+  editor=DEMO.SCN unread: cannot open
+The simulation checksum intentionally changed because 10 units were added to the map.
+The new result was confirmed by two separate runs before updating GOLDEN
+and then by the full run:
+  entities=1980 ticks=3000 hash=81c5afed8b236eaa
+Violations of the fixed-point rule in simulation source: 0.
+
+Two movement tests (carryon/setoff) use a staged battle without wild
+treants, since claimed fighters would change the participants.
+Removed access to an already deleted soldier when counting the result.
+Both tests pass: setoff: routed=100/100, near=100; carryon: mean=1.2.
+All other random game worlds retain wild treants.
+
+The changed C++ source formatting was checked with Normalize-CppSourceFormat.ps1.
+git diff --check: no errors.
+
+Real gameplay screenshots in OpenAoK-build-support/captures/earthworks were reviewed:
+  treeman-game.png — completed treant and its stats;
+  treeman-controls.png — grow button and tooltip;
+  treeman-placement.png — preview after pressing the button.
+  wild-treeman.png — neutral treant, portrait, and taming tooltip;
+  tamed-treeman.png — player-owned fighter and joining notification.
+Match and replay: treeman.sav and treeman.mgl in OpenAoK-build-support/captures/treeman.
+Saves before/after taming: wild-treeman.sav and tamed-treeman.sav in the same folder.
+Reports: OpenAoK-build-support/logs/wild-treeman-*.summary.json.
+
+Simulation revision 6, save format 16. The previous revision is incompatible.
+Start a random map for new treants; existing scenarios are unchanged.
+Artwork is supplied in a separate custom DRS; original archives are unchanged.
+The original package has no custom sounds, shadow, or player-color remapping.
+Game installation, commit, and GitHub push were not performed.

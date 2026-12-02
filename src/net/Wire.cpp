@@ -1,8 +1,21 @@
-#include "net/Wire.h"
+﻿#include "net/Wire.h"
 
 #include <type_traits>
 
 namespace Net::Wire {
+
+void Write(Writer& out, const Core::content::Identity& identity)
+{
+  out.U32(identity.revision);
+  out.U64(identity.dataHash);
+}
+
+bool Read(Reader& in, Core::content::Identity& identity)
+{
+  identity.revision = in.U32();
+  identity.dataHash = in.U64();
+  return in.ok && identity.dataHash != 0;
+}
 
 void Writer::U16(uint16_t v) {
     U8(static_cast<uint8_t>(v));
@@ -81,6 +94,19 @@ void Put(Writer& out, const C& c) {
         out.Entity(c.entity); out.Entity(c.target_resource);
     } else if constexpr (std::is_same_v<T, Core::AttackCommand>) {
         out.Entity(c.entity); out.Entity(c.target_entity);
+    } else if constexpr (std::is_same_v<T, Core::WorldJobCommand>) {
+        Units(out, c.workers); out.U8(static_cast<uint8_t>(c.kind));
+        out.I32(c.tileX); out.I32(c.tileY); out.U8(c.append ? 1 : 0);
+        out.U8(static_cast<uint8_t>(c.height));
+        out.U8(c.m_flowDirection);
+    } else if constexpr (std::is_same_v<T, Core::CancelWorldJobCommand>) {
+        out.Entity(c.site);
+    } else if constexpr (std::is_same_v<T, Core::PlantLayoutCommand>) {
+        Units(out, c.workers); out.I32(c.fromX); out.I32(c.fromY); out.I32(c.toX); out.I32(c.toY);
+        out.U8(static_cast<uint8_t>(c.shape)); out.U8(c.append ? 1 : 0);
+        out.U8(static_cast<uint8_t>(c.kind));
+        out.U8(static_cast<uint8_t>(c.height));
+        out.U8(static_cast<uint8_t>(c.m_width));
     } else if constexpr (std::is_same_v<T, Core::BuildCommand>) {
         out.Entity(c.worker); out.I32(c.unit_id); out.I32(c.target_x); out.I32(c.target_y);
     } else if constexpr (std::is_same_v<T, Core::DeleteCommand>) {
@@ -179,6 +205,26 @@ T Take(Reader& in) {
         c.entity = in.Entity(); c.target_resource = in.Entity();
     } else if constexpr (std::is_same_v<T, Core::AttackCommand>) {
         c.entity = in.Entity(); c.target_entity = in.Entity();
+    } else if constexpr (std::is_same_v<T, Core::WorldJobCommand>) {
+        c.workers = Units(in); c.kind = static_cast<Core::WorldJobKind>(in.U8());
+        c.tileX = in.I32(); c.tileY = in.I32();
+        const auto append = in.U8(); c.append = append != 0;
+        c.height = in.U8();
+        c.m_flowDirection = in.U8();
+        if (append > 1 || !Core::isWorldJobKind(c.kind) || !Core::isMountainHeight(c.height) ||
+            c.m_flowDirection > 8 || (c.kind != Core::WorldJobKind::DigRiver && c.m_flowDirection != 0)) in.ok = false;
+    } else if constexpr (std::is_same_v<T, Core::CancelWorldJobCommand>) {
+        c.site = in.Entity();
+    } else if constexpr (std::is_same_v<T, Core::PlantLayoutCommand>) {
+        c.workers = Units(in); c.fromX = in.I32(); c.fromY = in.I32(); c.toX = in.I32(); c.toY = in.I32();
+        c.shape = static_cast<Core::PlantShape>(in.U8());
+        const auto append = in.U8(); c.append = append != 0;
+        c.kind = static_cast<Core::WorldJobKind>(in.U8());
+        c.height = in.U8();
+        c.m_width = in.U8();
+        if (append > 1 || !Core::isWorldJobKind(c.kind) || !Core::isMountainHeight(c.height) ||
+            !Core::isWaterWidth(c.m_width) || (!Core::isWaterwork(c.kind) && c.m_width != 1) ||
+            (c.shape != Core::PlantShape::Line && c.shape != Core::PlantShape::Area)) in.ok = false;
     } else if constexpr (std::is_same_v<T, Core::BuildCommand>) {
         c.worker = in.Entity(); c.unit_id = in.I32(); c.target_x = in.I32(); c.target_y = in.I32();
     } else if constexpr (std::is_same_v<T, Core::DeleteCommand>) {

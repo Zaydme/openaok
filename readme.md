@@ -1,3 +1,134 @@
+# AgeOfEmpire2-openaok — Worldcraft
+
+[Русская версия](readme_ru.md)
+
+The Windows installer lets you choose English or Russian for Worldcraft and
+remembers your choice for later launches. Without an installed preference,
+English is the default. `--worldcraft-language en|ru` overrides the saved choice
+for one launch. The original game keeps the language of its data.
+
+## Terrain and earthworks
+
+An extension of [OpenAoK](https://github.com/Zaydme/openaok) in C++20: villagers
+plant trees individually, in a line, or across a rectangular area. Features
+include a preview while dragging, Shift queuing, shared work, resource costs,
+cancellation, growth, and normal woodcutting once the forest has grown.
+Single-player, network commands, saves, and replays are supported. In
+Worldcraft 0.5.0, villagers also create tall mountains with slopes, dig dry
+moats, ditches, and lakes, and restore the original terrain.
+Each task supports lines and areas; gentle slopes are traversable, while
+steep slopes and moats block movement. Three mountain heights are available.
+Obstacles move to a free location, and dry terrain work replaces water with
+sand; building foundations remain intact even when work takes place right
+next to them.
+
+<p align="center">
+  <img src="docs/public/images/worldcraft/mountains.png" width="820" alt="A mountain with slopes created by villagers">
+</p>
+
+*Mountains: villagers raise the terrain and shape its slopes.*
+
+<p align="center">
+  <img src="docs/public/images/worldcraft/ditches.png" width="820" alt="A dry ditch dug near the town center">
+</p>
+
+*Ditches: villagers lower the terrain to create dry obstacles.*
+
+## Trojan Horse
+
+The package includes the Trojan Horse: a villager builds a land transport
+for 12 villagers and infantry units. Its button is the third in the
+villager's third command row; right-click your own horse to board it, and
+use the transport's unload command to choose a destination.
+Embarked archers and spearmen fire a combined volley while stationary;
+both automatic fire and attack orders are supported. Spears have a range
+of 4 tiles and no bonus against cavalry. Parameters, restrictions, and
+compatibility: [transport](mods/worldcraft/transport/README.txt).
+
+<p align="center">
+  <img src="docs/public/images/worldcraft/trojan-horse.png" width="820" alt="The Trojan Horse land transport in the game">
+</p>
+
+*Trojan Horse: a land transport for villagers and infantry.*
+
+## Gorynych
+
+Gorynych flies over obstacles and attacks a single target with fire from
+all three heads. Each new random map starts with 10 neutral dragons that
+can be tamed by approaching within 3 tiles. A villager raises Gorynych
+using the fourth button in the third row: 400 wood, 300 gold, 120 seconds,
+and 5 population slots. Parameters and artwork:
+[Gorynych](mods/worldcraft/gorynych/README.txt).
+
+<p align="center">
+  <img src="docs/public/images/worldcraft/gorynych.png" width="820" alt="The three-headed Gorynych breathing fire over a forest">
+</p>
+
+*Gorynych: flight over obstacles and fire from three heads.*
+
+## Walking Tree
+
+The mod adds a Walking Tree: a villager grows a controllable melee fighter.
+Its button is the first in the villager's third command row. It requires
+200 wood, 50 gold, 60 seconds of work, and 3 free population slots.
+It has its own walking, attack, death, and remains animations; settings
+are in `mods/worldcraft/treeman/unit.json`.
+
+Each new random map starts with 10 neutral wild treants.
+Bring a villager or fighter within three tiles: the treant joins you for
+free and becomes a normal combat unit. Enemy units can no longer win it
+over by approaching. A tamed treant uses 3 population slots even if the
+current limit is already full. Villagers can still grow treants.
+
+<p align="center">
+  <img src="docs/public/images/worldcraft/treant.png" width="820" alt="A controllable Walking Tree beside the town center">
+</p>
+
+*Treant: a melee fighter grown or tamed by the player.*
+
+## Rivers and water moats
+
+Rivers and water moats are available through the second button in the
+villager's third command row. Choose a line width of 1/3/5 tiles, then drag
+out a river, moat, or area. Completed tiles fill with water; river flow runs
+from the start of the line to its end and is shown visually.
+Ships can use rivers that are wide enough; water moats block both land
+units and ships. Restoration returns the original terrain. Other planned
+creatures have not yet been implemented.
+
+<p align="center">
+  <img src="docs/public/images/worldcraft/water.png" width="820" alt="A man-made river with a ship and a separate water moat">
+</p>
+
+*Water: a navigable river and a water moat made by villagers.*
+
+## Project status and packaging
+
+- [Mod controls and settings](mods/worldcraft/README.txt).
+- [Restoring the verified Windows working directory](local-support/README.txt).
+- [Project status and verification results](local-support/CHECKPOINT.txt).
+
+Checkpoint from November 11, 2026: targeted checks **20/20**, full run
+**127/130**. Three existing failures remain: late-game AI development and
+two checks without `DEMO.SCN`. [River verification](local-support/RIVERS-VERIFICATION.txt)
+covers construction, sailing, filling in water, saves, replays, TCP, and an
+observation of a single crash during automatic exit after a screenshot.
+[Treant verification](local-support/TREEMAN-VERIFICATION.txt) covers taming,
+growing, and combat.
+[Windows packaging](windows/installer/README.txt) creates a local installer
+that runs without development tools.
+
+You need your own **The Age of Kings (1999)** game files to play. Original
+game data, extracted assets, fonts, saves, and local builds are not included
+in the repository. Network players must use the same build and
+`mods/worldcraft` package. Saves from the previous version are not
+automatically converted.
+
+The original OpenAoK project description is preserved below. Its download
+links refer to upstream releases, not builds of this mod.
+
+---
+
 <p align="center">
   <img src="docs/public/images/logo.png" width="680" alt="OpenAoK">
 </p>

@@ -1,10 +1,13 @@
-#include "EntityRenderer.h"
+﻿#include "EntityRenderer.h"
 #include "core/FixedMath.h"
 #include "Renderer.h"
 #include "Ground.h"
 #include "UIRenderer.h"
 #include "FogRenderer.h"
 #include "Placement.h"
+#include "EarthworkMarker.h"
+#include "core/Worldcraft.h"
+#include "ecs/components/WorldJob.h"
 #include "Stipple.h"
 #include "ecs/components/Transform.h"
 #include "ecs/components/Sprite.h"
@@ -24,6 +27,8 @@
 #include "ecs/BuildingGeometry.h"
 #include "ecs/Walls.h"
 #include "ecs/Players.h"
+#include "ecs/Flight.h"
+#include "ecs/components/Projectile.h"
 #include "ecs/Vision.h"
 #include "core/ConfigManager.h"
 #include "core/Media.h"
@@ -243,7 +248,10 @@ std::vector<Marker>& Markers() {
     return markers;
 }
 
-struct RenderEntry {
+// Хранит геометрию, наземный или воздушный слой, выделение и видимость объекта кадра.
+struct RenderEntry
+{
+    bool m_airborne = false;
     float depth;
     entt::entity ent;
     void* tex_ptr;
@@ -278,6 +286,8 @@ struct RenderEntry {
     // of the blitter's masks goes over it -- kGhostClear, or the pulsing red
     // of the building's own piece or of the rest.
     uint8_t ghost;
+    Core::WorldJobKind earthworkKind{};
+    float workProgress = 0.0f;
 };
 constexpr uint8_t kGhostClear = 1;
 constexpr uint8_t kGhostBlockedMain = 2;
@@ -341,7 +351,10 @@ bool GroundLevel(int slp_id) {
 
 // Draws one entry's sprite, or its placeholder.
 void DrawSprite(SDL_Renderer* sdl_r, const RenderEntry& e) {
-    if (e.tex_ptr) {
+    if (Core::isEarthwork(e.earthworkKind)) {
+        earthwork_marker::draw(sdl_r, e.earthworkKind, e.sel_sx, e.sel_sy, e.workProgress,
+            e.ghost != 0, e.ghost == 0 || e.ghost == kGhostClear, e.fogged);
+    } else if (e.tex_ptr) {
         SDL_Texture* tex = static_cast<SDL_Texture*>(e.tex_ptr);
         if (e.flip_h) {
             SDL_RenderCopyExF(sdl_r, tex, &e.src, &e.dest, 0.0, nullptr, SDL_FLIP_HORIZONTAL);
@@ -448,8 +461,14 @@ entt::entity PickIn(const entt::registry& registry, const std::vector<RenderEntr
     for (size_t i = entries.size(); i-- > 0;) {
         const RenderEntry& e = entries[i];
         if (e.ground != ground) continue;
-        if (e.ent == entt::null || e.ghost != 0 || e.atlas == nullptr) continue;
+        if (e.ent == entt::null || e.ghost != 0) continue;
         if (!registry.valid(e.ent)) continue;
+        if (Core::isEarthwork(e.earthworkKind)) {
+            if (vx >= e.dest.x && vy >= e.dest.y && vx < e.dest.x + e.dest.w && vy < e.dest.y + e.dest.h &&
+                registry.all_of<ECS::Components::Selectable>(e.ent)) return e.ent;
+            continue;
+        }
+        if (e.atlas == nullptr) continue;
         const bool body = EntityRenderer::PickedByArt(registry, e.ent);
         const float margin = body ? static_cast<float>(kUnitMargin) : 0.0f;
         if (vx < e.dest.x - margin || vy < e.dest.y - margin ||
@@ -509,7 +528,7 @@ void EntityRenderer::DrawGroundLevel(ECS::Simulation& sim, Renderer& renderer, S
         return !ECS::Vision::Visible(registry, Core::LocalPlayer(), Physics::TileOf(at->position.x),
                                      Physics::TileOf(at->position.y));
     };
-    const auto& grid = sim.GetGrid();
+    const auto& grid = Ground::SeenGrid(sim);
     auto view = registry.view<ECS::Components::Transform, ECS::Components::Sprite>();
     
     float margin = 200.0f;
@@ -573,6 +592,9 @@ void EntityRenderer::DrawGroundLevel(ECS::Simulation& sim, Renderer& renderer, S
                 m.ry = ui->outline_y;
                 m.round = ui->obstruction == 5;
                 m.bar_height = ui->hp_bar_height;
+                if (Core::gorynych::isUnit(id->unit_id))
+                    if (const auto* sprite = registry.try_get<ECS::Components::Sprite>(entity))
+                        m.bar_height += static_cast<float>(sprite->lift_px) / (Core::IsometricMath::TILE_HEIGHT / 2.0f);
                 m.bar = ui->selection_effect == 0 || ui->selection_effect == 1 ||
                         ui->selection_effect == 5;
             }
@@ -634,6 +656,10 @@ void EntityRenderer::DrawGroundLevel(ECS::Simulation& sim, Renderer& renderer, S
         
         RenderEntry e{};
         e.depth = lx + ly;
+        if (const auto* identity = registry.try_get<ECS::Components::Identity>(entity))
+            e.m_airborne = Core::gorynych::isUnit(identity->unit_id) && sprite.lift_px > 0;
+        if (const auto* shot = registry.try_get<ECS::Components::Projectile>(entity))
+            e.m_airborne = shot->m_fromLift > 0 || shot->m_toLift > 0;
         e.ent = entity;
         e.fogged = in_fog(entity);
         e.is_selected = registry.any_of<ECS::Components::Selectable>(entity) && registry.get<ECS::Components::Selectable>(entity).is_selected;
@@ -645,6 +671,15 @@ void EntityRenderer::DrawGroundLevel(ECS::Simulation& sim, Renderer& renderer, S
         e.sel_sx = sx;
         e.sel_sy = sy;
         e.mark = -1;
+        e.earthworkKind = Core::worldcraft::workMarkerKind(sprite.slp_id);
+        if (Core::isEarthwork(e.earthworkKind)) {
+            e.dest = earthwork_marker::bounds(sx, sy);
+            if (const auto* job = registry.try_get<ECS::Components::WorldJob>(entity))
+                e.workProgress = (job->workedMs / Core::Fixed32(job->workMs)).ToFloat();
+            if (e.is_selected || flash) e.mark = mark_of(entity, sx, sy, e.is_selected, flash);
+            entries.push_back(e);
+            return;
+        }
         
         // A composite graphic -- a ship's hull, sails and wake -- draws as its
         // pieces, each from its own atlas with its own facings, in the dat's
@@ -963,13 +998,23 @@ void EntityRenderer::DrawGroundLevel(ECS::Simulation& sim, Renderer& renderer, S
                 entries.push_back(e);
             }
             for (const Placement::Piece& piece : pieces) {
-                const HAL::GraphicFrame& gf = piece.atlas->frames[static_cast<size_t>(piece.frame)];
                 const float px = (piece.wx - piece.wy) * (Core::IsometricMath::TILE_WIDTH / 2.0f) - cx;
                 const float py = (piece.wx + piece.wy) * (Core::IsometricMath::TILE_HEIGHT / 2.0f) -
                                  cy - Ground::HeightPx(grid, piece.wx, piece.wy);
                 RenderEntry e{};
                 e.depth = piece.wx + piece.wy;
                 e.ent = entt::null;
+                e.sel_sx = px;
+                e.sel_sy = py;
+                e.ghost = piece.clear ? kGhostClear : piece.primary ? kGhostBlockedMain : kGhostBlocked;
+                e.earthworkKind = piece.earthworkKind;
+                if (Core::isEarthwork(piece.earthworkKind)) {
+                    e.dest = earthwork_marker::bounds(px, py);
+                    e.workProgress = 0.5f;
+                    entries.push_back(e);
+                    continue;
+                }
+                const HAL::GraphicFrame& gf = piece.atlas->frames[static_cast<size_t>(piece.frame)];
                 e.tex_ptr = piece.art.PageOf(gf.rect);
                 e.atlas = piece.atlas;
                 e.frame = piece.frame;
@@ -1117,6 +1162,7 @@ void EntityRenderer::DrawGroundLevel(ECS::Simulation& sim, Renderer& renderer, S
     // tiles tie exactly and batch by texture -- then entity id, so the order
     // is stable from frame to frame.
     std::sort(entries.begin(), entries.end(), [](const RenderEntry& a, const RenderEntry& b) {
+        if (a.m_airborne != b.m_airborne) return !a.m_airborne;
         if (a.depth != b.depth) return a.depth < b.depth;
         if (a.sort_bias != b.sort_bias) return a.sort_bias < b.sort_bias;
         if (a.tex_ptr != b.tex_ptr) return a.tex_ptr < b.tex_ptr;

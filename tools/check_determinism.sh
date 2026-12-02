@@ -18,7 +18,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TICKS=3000
-GOLDEN="entities=1970 ticks=3000 hash=e3ee8d61ecf85d23"
+GOLDEN="entities=1990 ticks=3000 hash=33590350432adf98"
 
 # Build first; stop on failure.
 if ! "$ROOT/build.sh" >/dev/null 2>&1; then
@@ -1227,6 +1227,53 @@ if [ "$BUILDING" = "building=ok" ]; then
 else
     echo "BUILD OR DELETE FAILED" >&2
     echo "  $BUILDING" >&2
+    STATUS=1
+fi
+
+COMPATIBILITY=$(echo "$OUTPUT" | grep '^compatibility=')
+if [ "$COMPATIBILITY" = "compatibility=ok" ]; then
+    echo "compatibility OK"
+else
+    echo "CONTENT COMPATIBILITY FAILED: $COMPATIBILITY" >&2
+    STATUS=1
+fi
+
+WORLDJOBS=$(echo "$OUTPUT" | grep '^worldjobs=')
+FORESTNET=$(echo "$OUTPUT" | grep '^forestnet=')
+if [ "$WORLDJOBS" != "worldjobs=ok" ] || [ "$FORESTNET" != "forestnet=ok" ]; then
+    echo "WORLD JOBS FAILED: $WORLDJOBS; $FORESTNET" >&2
+    STATUS=1
+fi
+
+EARTHWORKS=$(echo "$OUTPUT" | grep '^earthworks=')
+EARTHNET=$(echo "$OUTPUT" | grep '^earthnet=')
+if [ "$EARTHWORKS" != "earthworks=ok" ] || [ "$EARTHNET" != "earthnet=ok" ]; then
+    echo "EARTHWORKS FAILED: $EARTHWORKS; $EARTHNET" >&2
+    STATUS=1
+fi
+
+TREEMAN=$(echo "$OUTPUT" | grep '^treeman=')
+if [ "$TREEMAN" != "treeman=ok" ]; then
+    echo "TREEMAN FAILED: $TREEMAN" >&2
+    STATUS=1
+fi
+
+RIVERS=$(echo "$OUTPUT" | grep '^rivers=')
+RIVERNET=$(echo "$OUTPUT" | grep '^rivernet=')
+if [ "$RIVERS" != "rivers=ok" ] || [ "$RIVERNET" != "rivernet=ok" ]; then
+    echo "RIVERS FAILED: $RIVERS; $RIVERNET" >&2
+    STATUS=1
+fi
+
+TRANSPORT=$(echo "$OUTPUT" | grep '^transport=')
+if [ "$TRANSPORT" != "transport=ok" ]; then
+    echo "TRANSPORT FAILED: $TRANSPORT" >&2
+    STATUS=1
+fi
+
+GORYNYCH=$(echo "$OUTPUT" | grep '^gorynych=')
+if [ "$GORYNYCH" != "gorynych=ok" ]; then
+    echo "GORYNYCH FAILED: $GORYNYCH" >&2
     STATUS=1
 fi
 

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 // The headless self-check behind `--verify`, one translation unit per scenario.
 // Each scenario builds its own world from the same fixed seed, so the scenarios
@@ -15,6 +15,12 @@ class Simulation;
 }
 
 namespace Verify {
+bool CheckRivers();
+bool CheckRiversNetwork();
+bool CheckWorldJobs();
+bool CheckEarthworks();
+bool CheckEarthworksNetwork();
+bool CheckForestNetwork();
 
 // A digest of the world's state -- every entity's place, hit points, owner and
 // identity, in entity order. Two worlds that should be the same, and are not,
@@ -531,6 +537,13 @@ bool CheckScore();
 
 // Runs every scenario. Returns a process exit status: 0 when all passed.
 int Run(int ticks);
+
+bool CheckCompatibility();
+
+// Villager-grown walking trees: resources, combat, population and persistence.
+bool CheckTreeman();
+bool CheckTransport();
+bool CheckGorynych();
 
 // A game saved part way through and loaded into a fresh world runs on as the
 // one that never stopped, and a damaged save is refused. Prints "save=".

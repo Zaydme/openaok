@@ -1,6 +1,8 @@
-#include "UIRenderer.h"
+﻿#include "UIRenderer.h"
+#include "ecs/TransportCombat.h"
 
 #include "Ground.h"
+#include "EarthworkMarker.h"
 #include "HudLayout.h"
 #include "Renderer.h"
 #include "Alerts.h"
@@ -33,6 +35,11 @@
 #include "ecs/components/Resource.h"
 #include "ecs/components/Selectable.h"
 #include "ecs/components/Worker.h"
+#include "ecs/components/WorldJob.h"
+#include "core/Treeman.h"
+#include "core/TrojanHorse.h"
+#include "core/Gorynych.h"
+#include "core/Worldcraft.h"
 #include "ecs/BuildingGeometry.h"
 #include "ecs/Buildings.h"
 #include "ecs/Players.h"
@@ -131,6 +138,9 @@ constexpr int kDisbandHelp = 41006;
 // garrison along the top, stop at the end of the second row. A fighting unit:
 // its standing orders, delete and garrison along the top, the stances on the
 // second row, the formations on the third.
+constexpr int kSlotPlantTree = 6;
+constexpr int kSlotPlantArea = 7;
+constexpr int kSlotCancelPlanting = 8;
 constexpr int kSlotBuildEconomic = 1;
 constexpr int kSlotBuildMilitary = 2;
 constexpr int kSlotRepair = 3;
@@ -268,8 +278,11 @@ constexpr int kPageRoot = 0;   // not an InterfaceKind: the unit's own commands
 
 // The little state the interface itself owns. Kept in one place so both the
 // drawing and the clicking see the same thing.
+// Хранит выбранные страницы, параметры команд и настройки игрового интерфейса.
 struct Hud {
     int page = kPageRoot;
+    int earthworkHeight = Core::mountainHeight;
+    int m_waterWidth = 3;
     entt::entity following = entt::null;
     // The locked formation the selection is in, Line when none: a group sent
     // together marches in it.
@@ -284,6 +297,7 @@ struct Hud {
     // A line for the lower-left corner from whoever knows what the cursor is
     // over in the world, for this frame only.
     int world_hint = -1;
+    int m_worldHintUnitId = -1;
     // A top bar button clicked, for the screens to open.
     int dialog_request = -1;
 
@@ -361,6 +375,26 @@ void DrawIcon(SDL_Renderer* sdl_r, uint32_t slp_id, int frame,
         SDL_RenderCopy(sdl_r, tint, &src, &dst);
         SDL_SetTextureColorMod(tint, 255, 255, 255);
     }
+}
+
+// The add-on has native unit frames, so its portrait uses the same atlas as the world.
+void drawAddonIcon(SDL_Renderer* renderer, const SDL_Rect& box, int player, uint8_t dim = 255, int graphic = Core::treeman::idleGraphic) {
+    auto& graphics = HAL::GraphicCache::Get();
+    const auto* atlas = graphics.GetAtlas(graphic);
+    if (atlas == nullptr || atlas->frames.empty()) return;
+    const auto& frame = atlas->frames.front().rect;
+    if (frame.w <= 0 || frame.h <= 0) return;
+    const auto art = graphics.Art(graphic, player);
+    auto* texture = art.PageOf(frame);
+    if (texture == nullptr) return;
+    const float scale = std::min(static_cast<float>(box.w) / frame.w, static_cast<float>(box.h) / frame.h);
+    const int width = std::max(1, static_cast<int>(frame.w * scale));
+    const int height = std::max(1, static_cast<int>(frame.h * scale));
+    const SDL_Rect destination{box.x + (box.w - width) / 2, box.y + (box.h - height) / 2, width, height};
+    const auto source = art.On(frame);
+    SDL_SetTextureColorMod(texture, dim, dim, dim);
+    SDL_RenderCopy(renderer, texture, &source, &destination);
+    SDL_SetTextureColorMod(texture, 255, 255, 255);
 }
 
 // The same at the frame's own size, its top-left at (x, y) less its hotspot.
@@ -770,7 +804,17 @@ bool UIRenderer::AdvancedCommands() { return HudState().advanced; }
 void UIRenderer::ShowAdvancedCommands() { HudState().advanced = true; }
 bool UIRenderer::HelpShown() { return HudState().help; }
 int UIRenderer::MinimapMode() { return HudState().minimap_mode; }
-void UIRenderer::SetWorldHint(int string_id) { HudState().world_hint = string_id; }
+void UIRenderer::SetWorldHint(int string_id)
+{
+  HudState().world_hint = string_id;
+  HudState().m_worldHintUnitId = -1;
+}
+
+void UIRenderer::setWorldUnitHint(int unitId)
+{
+  HudState().m_worldHintUnitId = unitId;
+  HudState().world_hint = -1;
+}
 int UIRenderer::WorldHint() { return HudState().world_hint; }
 void UIRenderer::ToggleClock() { HudState().clock = !HudState().clock; }
 // The world between the bar and the panel, in the frame, at their sizes.
@@ -1146,6 +1190,7 @@ void UIRenderer::NewGame() {
     hud.page = kPageRoot;
     hud.following = entt::null;
     hud.world_hint = -1;
+    hud.m_worldHintUnitId = -1;
     hud.dialog_request = -1;
 }
 void UIRenderer::RequestDialog(int bar_button) { HudState().dialog_request = bar_button; }
@@ -1223,7 +1268,7 @@ private:
 
 void UIRenderer::DrawMinimapIn(ECS::Simulation& sim, Renderer& renderer, SDL_Renderer* sdl_r,
                                const SDL_FRect& well, const SDL_FRect& view) {
-    auto& grid = sim.GetGrid();
+    const auto& grid = Ground::SeenGrid(sim);
     auto& graphics = HAL::GraphicCache::Get();
     const int tex_w = static_cast<int>(well.w);
     const int tex_h = static_cast<int>(well.h);
@@ -1237,7 +1282,7 @@ void UIRenderer::DrawMinimapIn(ECS::Simulation& sim, Renderer& renderer, SDL_Ren
     static int cached_h = 0;
     static uint32_t cached_revision = 0;
     static uint32_t cached_game = 0;
-    const uint32_t revision = grid.TerrainRevision();
+    const uint32_t revision = Ground::SeenRevision();
     if (!minimap_tex || cached_w != tex_w || cached_h != tex_h || cached_revision != revision ||
         cached_game != g_game) {
         cached_game = g_game;
@@ -1478,80 +1523,6 @@ void UIRenderer::DrawMinimapIn(ECS::Simulation& sim, Renderer& renderer, SDL_Ren
 
 namespace {
 
-// The hotkey group a building's own buttons answer to: the Town Center's, the
-// Dock's and each military building's keys are filed apart, so S is the
-// Militia at a Barracks and the Scout at a Stable.
-int HotkeyGroupOfBuilding(int unit_id) {
-    const auto* ui = Core::ConfigManager::Get().GetUnitInterface(unit_id);
-    if (ui == nullptr) return -1;
-    static const struct { const char* name; int group; } kGroups[] = {
-        {"Town Center", Core::Hotkeys::kTownCenter},
-        {"Dock", Core::Hotkeys::kDock},
-        {"Barracks", Core::Hotkeys::kBarracks},
-        {"Archery Range", Core::Hotkeys::kArcheryRange},
-        {"Stable", Core::Hotkeys::kStable},
-        {"Siege Workshop", Core::Hotkeys::kSiegeWorkshop},
-        {"Monastery", Core::Hotkeys::kMonastery},
-        {"Market", Core::Hotkeys::kMarket},
-        {"Castle", Core::Hotkeys::kCastle},
-    };
-    for (const auto& g : kGroups) {
-        if (ui->name == g.name) return g.group;
-    }
-    return -1;
-}
-
-// The item of `group` that trains or places `unit_id`. The hotkey list names
-// an item by its unit line -- "Militia, Man-at-Arms, etc.
-// (swordsmen)", "Build Trebuchet" -- so a unit answers to the item whose
-// names include its own; failing an exact name, one that a word shorter or
-// longer names it ("Tower" the Watch Tower, "Transport" the Transport Ship).
-// The Castle's other button is its unique unit. Remembered per unit: the grid
-// is rebuilt every frame.
-int HotkeyItemFor(int group, int unit_id) {
-    static std::unordered_map<int, int> known[Core::Hotkeys::kGroupCount];
-    if (group < 0 || group >= Core::Hotkeys::kGroupCount) return -1;
-    if (auto it = known[group].find(unit_id); it != known[group].end()) return it->second;
-    const auto* ui = Core::ConfigManager::Get().GetUnitInterface(unit_id);
-    const std::string unit_name = ui ? ui->name : std::string{};
-    int items[64];
-    const int count = Core::Hotkeys::Items(group, items, 64);
-    auto names_of = [](int string_id) {
-        std::vector<std::string> names;
-        std::string text = Core::Strings::Get(string_id);
-        if (const size_t paren = text.find(" ("); paren != std::string::npos) text.resize(paren);
-        size_t start = 0;
-        while (start <= text.size()) {
-            size_t comma = text.find(", ", start);
-            std::string part = text.substr(start, comma == std::string::npos ? std::string::npos
-                                                                             : comma - start);
-            for (const char* prefix : {"Build ", "Create "}) {
-                if (part.rfind(prefix, 0) == 0) part.erase(0, std::strlen(prefix));
-            }
-            if (!part.empty() && part != "etc.") names.push_back(part);
-            if (comma == std::string::npos) break;
-            start = comma + 2;
-        }
-        return names;
-    };
-    int found = -1;
-    for (int pass = 0; pass < 2 && found < 0 && !unit_name.empty(); ++pass) {
-        for (int i = 0; i < count && found < 0; ++i) {
-            for (const std::string& name : names_of(Core::Hotkeys::NameString(group, items[i]))) {
-                const bool exact = unit_name == name;
-                const bool near = unit_name.rfind(name + " ", 0) == 0 ||
-                                  (unit_name.size() > name.size() &&
-                                   unit_name.compare(unit_name.size() - name.size() - 1,
-                                                     std::string::npos, " " + name) == 0);
-                if (pass == 0 ? exact : near) { found = items[i]; break; }
-            }
-        }
-    }
-    if (found < 0 && group == Core::Hotkeys::kCastle) found = 1;   // Build Unique Unit
-    known[group][unit_id] = found;
-    return found;
-}
-
 // Whether a unit's panel has the Garrison button: by its class -- foot
 // soldiers, villagers, cavalry, monks, the King -- and never for unit 700.
 bool GarrisonButton(const entt::registry& registry, entt::entity unit) {
@@ -1658,7 +1629,7 @@ int UIRenderer::BuildCommands(ECS::Simulation& sim, int win_w, int win_h,
         cmd->affordable = CanAfford(registry, rules->costs, rules->cost_count);
         cmd->enabled = enabled;
         cmd->hotkey_group = hotkey_group;
-        cmd->hotkey_item = HotkeyItemFor(hotkey_group, unit_id);
+        cmd->hotkey_item = Core::Hotkeys::unitItem(hotkey_group, unit_id);
     };
 
     // A technology's button, at the slot the tech names.
@@ -1697,7 +1668,10 @@ int UIRenderer::BuildCommands(ECS::Simulation& sim, int win_w, int win_h,
     }
 
     const auto& unit_rules = Core::Rules::Get().units;
-    if (const auto* own_worker = registry.try_get<ECS::Components::Worker>(selected);
+    if (registry.all_of<ECS::Components::WorldJob>(selected)) {
+        BindHotkey(order(kSlotUnitDelete, CommandKind::Delete, kIconDelete, 4941),
+                   Core::Hotkeys::kUnitCommands, Core::Hotkeys::kDelete);
+    } else if (const auto* own_worker = registry.try_get<ECS::Components::Worker>(selected);
         own_worker != nullptr && own_worker->gatherer >= 0) {
         // Something that works as itself -- a fishing ship -- has no build
         // menus: what the dat trains at it (the fish trap) is on its own button.
@@ -1727,6 +1701,101 @@ int UIRenderer::BuildCommands(ECS::Simulation& sim, int win_w, int win_h,
                        HK::kUnitCommands, HK::kGarrison);
             BindHotkey(order(kSlotStop, CommandKind::Stop, kIconStop, 4905),
                        HK::kUnitCommands, HK::kStop);
+            if (auto* command = order(kSlotPlantTree, CommandKind::PlantTree,
+                                      Core::worldcraft::plantRules().buttonIcon, -1)) {
+                command->choice = static_cast<int>(Core::PlantShape::Line);
+                const auto* player = ECS::Players::Find(registry, LocalViewer());
+                command->affordable = player != nullptr &&
+                    ECS::Players::Stock(*player, Core::ResourceType::Wood) >= Core::worldcraft::plantRules().woodCost;
+            }
+            if (auto* command = order(kSlotPlantArea, CommandKind::PlantTree,
+                                      Core::worldcraft::plantRules().buttonIcon, -1)) {
+                command->choice = static_cast<int>(Core::PlantShape::Area);
+            }
+            order(kSlotCancelPlanting, CommandKind::CancelPlanting, kIconCancel, -1);
+            page_switch(9, kIconRepair, earthworkPage, -1);
+            page_switch(12, kIconRepair, waterworkPage, -1);
+            if (auto* command = order(11, CommandKind::PlantTree, kIconRepair, -1)) {
+                command->jobKind = Core::WorldJobKind::GrowTreeman;
+                command->choice = static_cast<int>(Core::PlantShape::Line);
+                const auto* player = ECS::Players::Find(registry, LocalViewer());
+                const auto& tree = Core::treeman::settings();
+                command->affordable = player != nullptr &&
+                    ECS::Players::Stock(*player, Core::ResourceType::Wood) >= tree.woodCost &&
+                    ECS::Players::Stock(*player, Core::ResourceType::Gold) >= tree.goldCost;
+            }
+            if (auto* command = order(13, CommandKind::PlantTree, kIconRepair, -1))
+            {
+              command->jobKind = Core::WorldJobKind::BuildTransport;
+              command->choice = static_cast<int>(Core::PlantShape::Line);
+              const auto* player = ECS::Players::Find(registry, LocalViewer());
+              const auto& horse = Core::trojan_horse::settings();
+              command->affordable = player != nullptr &&
+                ECS::Players::Stock(*player, Core::ResourceType::Wood) >= horse.m_woodCost &&
+                ECS::Players::Stock(*player, Core::ResourceType::Gold) >= horse.m_goldCost;
+            }
+            if (auto* command = order(14, CommandKind::PlantTree, kIconRepair, -1))
+            {
+              command->jobKind = Core::WorldJobKind::GrowGorynych;
+              command->choice = static_cast<int>(Core::PlantShape::Line);
+              const auto* player = ECS::Players::Find(registry, LocalViewer());
+              const auto& dragon = Core::gorynych::settings();
+              command->affordable = player != nullptr &&
+                ECS::Players::Stock(*player, Core::ResourceType::Wood) >= dragon.m_woodCost &&
+                ECS::Players::Stock(*player, Core::ResourceType::Gold) >= dragon.m_goldCost;
+            }
+        } else if (page == waterworkPage) {
+            constexpr int widths[3] = {1, 3, 5};
+            for (int i = 0; i < 3; ++i)
+            {
+              if (auto* command = order(i + 1, CommandKind::WaterWidth, kIconRepair, -1))
+              {
+                command->m_width = widths[i];
+                command->label = widths[i];
+                command->jobKind = Core::WorldJobKind::DigRiver;
+              }
+            }
+            constexpr Core::WorldJobKind kinds[3] = {Core::WorldJobKind::DigRiver,
+              Core::WorldJobKind::DigWaterMoat, Core::WorldJobKind::RestoreGround};
+            constexpr int workSlots[6] = {6, 7, 8, 9, 11, 12};
+            for (int i = 0; i < 6; ++i)
+            {
+              if (auto* command = order(workSlots[i], CommandKind::Earthwork, kIconRepair, -1))
+              {
+                command->jobKind = kinds[i / 2];
+                command->m_width = Core::isWaterwork(command->jobKind) ? HudState().m_waterWidth : 1;
+                command->choice = static_cast<int>(i % 2 == 0 ? Core::PlantShape::Line : Core::PlantShape::Area);
+                const auto* player = ECS::Players::Find(registry, LocalViewer());
+                command->affordable = player != nullptr && ECS::Players::Stock(*player, Core::ResourceType::Wood) >=
+                  Core::worldcraft::workRules(command->jobKind).woodCost;
+              }
+            }
+            order(14, CommandKind::CancelPlanting, kIconCancel, -1);
+            page_switch(kSlotCancel, kIconCancel, kPageRoot, 4911);
+        } else if (page == earthworkPage) {
+            constexpr int heights[3] = {Core::hillHeight, Core::mountainHeight, Core::highMountainHeight};
+            for (int i = 0; i < 3; ++i) {
+                if (auto* command = order(i + 1, CommandKind::EarthworkHeight, kIconRepair, -1)) {
+                    command->height = heights[i];
+                    command->label = heights[i];
+                    command->jobKind = Core::WorldJobKind::RaiseGround;
+                }
+            }
+            constexpr Core::WorldJobKind earthKinds[5] = {Core::WorldJobKind::RaiseGround,
+                Core::WorldJobKind::DigDitch, Core::WorldJobKind::RestoreGround,
+                Core::WorldJobKind::DigChannel, Core::WorldJobKind::DigLake};
+            for (int i = 0; i < 10; ++i) {
+                if (auto* command = order(i + 4, CommandKind::Earthwork, kIconRepair, -1)) {
+                    command->jobKind = earthKinds[i / 2];
+                    command->height = HudState().earthworkHeight;
+                    command->choice = static_cast<int>(i % 2 == 0 ? Core::PlantShape::Line : Core::PlantShape::Area);
+                    const auto* player = ECS::Players::Find(registry, LocalViewer());
+                    command->affordable = player != nullptr && ECS::Players::Stock(*player, Core::ResourceType::Wood) >=
+                        Core::worldcraft::workRules(command->jobKind).woodCost;
+                }
+            }
+            order(14, CommandKind::CancelPlanting, kIconCancel, -1);
+            page_switch(kSlotCancel, kIconCancel, kPageRoot, 4911);
         } else {
             hotkey_group = Core::Hotkeys::kBuild;
             // Inside a build menu: every building the player can build that
@@ -1753,7 +1822,9 @@ int UIRenderer::BuildCommands(ECS::Simulation& sim, int win_w, int win_h,
         order(kSlotUnitDelete, CommandKind::Delete, kIconDelete, 4941);
         garrison();
     } else if (const auto* combat = registry.try_get<ECS::Components::Combat>(selected);
-               combat != nullptr && !registry.all_of<ECS::Components::Building>(selected)) {
+               combat != nullptr && !registry.all_of<ECS::Components::Building>(selected) &&
+               (!ECS::transport_combat::isHorse(registry, selected) ||
+                ECS::transport_combat::fightingRules(registry, selected) != nullptr)) {
         // A trebuchet set up packs again, its Pack where another unit's
         // standing orders go.
         const bool trebuchet = ECS::Packing::Packs(registry, selected);
@@ -1767,6 +1838,12 @@ int UIRenderer::BuildCommands(ECS::Simulation& sim, int win_w, int win_h,
         // the formations are advanced commands; delete and garrison are always
         // there.
         namespace HK = Core::Hotkeys;
+        if (ECS::Garrisons::IsTransport(registry, selected) && ECS::Garrisons::Count(registry, selected) > 0)
+        {
+          auto* command = order(kSlotUnload, CommandKind::Unload, kIconUnload, 4907);
+          if (command != nullptr) command->unit_id = registry.get<ECS::Components::Identity>(selected).unit_id;
+          BindHotkey(command, HK::kUnitCommands, HK::kUnload);
+        }
         if (advanced) {
             if (!trebuchet) {
                 BindHotkey(order(kSlotPatrol, CommandKind::Patrol, kIconPatrol, 4938),
@@ -1849,8 +1926,9 @@ int UIRenderer::BuildCommands(ECS::Simulation& sim, int win_w, int win_h,
         }
         if (ECS::Garrisons::IsTransport(registry, selected) &&
             ECS::Garrisons::Count(registry, selected) > 0) {
-            BindHotkey(order(kSlotUnload, CommandKind::Unload, kIconUnload, 4907),
-                       HK::kUnitCommands, HK::kUnload);
+            auto* command = order(kSlotUnload, CommandKind::Unload, kIconUnload, 4907);
+            if (command != nullptr) command->unit_id = registry.get<ECS::Components::Identity>(selected).unit_id;
+            BindHotkey(command, HK::kUnitCommands, HK::kUnload);
         }
         BindHotkey(order(kSlotStop, CommandKind::Stop, kIconStop, 4905),
                    HK::kUnitCommands, HK::kStop);
@@ -1889,7 +1967,7 @@ int UIRenderer::BuildCommands(ECS::Simulation& sim, int win_w, int win_h,
                 }
             }
         }
-        hotkey_group = HotkeyGroupOfBuilding(building_id);
+        hotkey_group = Core::Hotkeys::buildingGroup(building_id);
         if (finished) {
             bool trains = false;
             for (int unit_id = 0; unit_id < static_cast<int>(unit_rules.size()); ++unit_id) {
@@ -2008,6 +2086,18 @@ void UIRenderer::OpenBuildMenu(ECS::Simulation& sim, int page) {
 
 UIRenderer::Action UIRenderer::ActivateCommand(const Command& command) {
     switch (command.kind) {
+    case CommandKind::PlantTree:
+        return Action::PlantTree;
+    case CommandKind::Earthwork:
+        return Action::Earthwork;
+    case CommandKind::EarthworkHeight:
+        HudState().earthworkHeight = command.height;
+        return Action::None;
+    case CommandKind::WaterWidth:
+        if (Core::isWaterWidth(command.m_width)) HudState().m_waterWidth = command.m_width;
+        return Action::None;
+    case CommandKind::CancelPlanting:
+        return Action::CancelPlanting;
     case CommandKind::SwitchPage:
         HudState().page = command.target_page;
         return Action::None;
@@ -2274,10 +2364,53 @@ void DrawCommandPanel(SDL_Renderer* sdl_r, ECS::Simulation& sim, int win_w, int 
                                y + (40 - Text::Height(Text::kArial8)) / 2, words, kWhite, kBlack);
             continue;
         }
-        const bool pressed = held && Inside(cmd.rect, mx, my);
+        const bool pressed = (held && Inside(cmd.rect, mx, my)) ||
+            (cmd.kind == UIRenderer::CommandKind::EarthworkHeight && cmd.height == HudState().earthworkHeight) ||
+            (cmd.kind == UIRenderer::CommandKind::WaterWidth && cmd.m_width == HudState().m_waterWidth);
         DrawIcon(sdl_r, cmd.icon_slp, cmd.icon_frame, SDL_Rect{x + 2, y + 2, 36, 36},
                  LocalViewer(), cmd.enabled ? 255 : 110);
         Bevel(sdl_r, x, y, 40, 40, pressed);
+        if (cmd.kind == UIRenderer::CommandKind::PlantTree && Core::isUnitConstruction(cmd.jobKind)) {
+            Fill(sdl_r, x + 3, y + 3, 34, 34, kBlack);
+            drawAddonIcon(sdl_r, SDL_Rect{x + 3, y + 3, 34, 34}, LocalViewer(), cmd.enabled ? 255 : 110,
+                cmd.jobKind == Core::WorldJobKind::GrowGorynych ? Core::gorynych::idleGraphic :
+                cmd.jobKind == Core::WorldJobKind::BuildTransport ? Core::trojan_horse::idleGraphic : Core::treeman::idleGraphic);
+        } else if (cmd.kind == UIRenderer::CommandKind::PlantTree || cmd.kind == UIRenderer::CommandKind::Earthwork ||
+            cmd.kind == UIRenderer::CommandKind::EarthworkHeight || cmd.kind == UIRenderer::CommandKind::WaterWidth ||
+            (cmd.kind == UIRenderer::CommandKind::SwitchPage &&
+                (cmd.target_page == UIRenderer::earthworkPage || cmd.target_page == UIRenderer::waterworkPage))) {
+            // Tree symbols arranged as a line or a patch distinguish the two modes.
+            Fill(sdl_r, x + 3, y + 3, 34, 34, kBlack);
+            const int rows = cmd.choice == static_cast<int>(Core::PlantShape::Area) ? 3 : 1;
+            for (int row = 0; row < rows; ++row) {
+                for (int col = 0; col < 3; ++col) {
+                    const int tx = x + 7 + col * 10, ty = y + (rows == 1 ? 15 : 5) + row * 10;
+                    if (Core::isWaterwork(cmd.jobKind) ||
+                        (cmd.kind == UIRenderer::CommandKind::SwitchPage && cmd.target_page == UIRenderer::waterworkPage)) {
+                        Fill(sdl_r, tx, ty + 1, 8, 7, SDL_Color{64, 142, 224, 255});
+                        Fill(sdl_r, tx + 2, ty + 3, 4, 1, kWhite);
+                        if (cmd.jobKind == Core::WorldJobKind::DigWaterMoat) {
+                            Fill(sdl_r, tx, ty, 8, 1, kWhite);
+                            Fill(sdl_r, tx, ty + 8, 8, 1, kWhite);
+                        }
+                    } else if (cmd.jobKind == Core::WorldJobKind::RaiseGround || cmd.kind == UIRenderer::CommandKind::SwitchPage) {
+                        for (int level = 0; level < 4; ++level)
+                            Fill(sdl_r, tx + 3 - level, ty + level * 2, 1 + level * 2, 2, kWhite);
+                    } else if (cmd.jobKind == Core::WorldJobKind::DigDitch || cmd.jobKind == Core::WorldJobKind::DigChannel) {
+                        Fill(sdl_r, tx, ty, 2, 6, kWhite);
+                        Fill(sdl_r, tx + 5, ty, 2, 6, kWhite);
+                        Fill(sdl_r, tx, ty + 6, 7, 2, kWhite);
+                    } else if (cmd.jobKind == Core::WorldJobKind::RestoreGround) {
+                        Fill(sdl_r, tx, ty + 3, 7, 3, kHealthGreen);
+                    } else if (cmd.jobKind == Core::WorldJobKind::DigLake) {
+                        Fill(sdl_r, tx, ty + 2, 7, 5, SDL_Color{64, 142, 224, 255});
+                    } else {
+                        Fill(sdl_r, tx + 2, ty + 4, 2, 5, kWhite);
+                        Fill(sdl_r, tx, ty, 6, 6, kHealthGreen);
+                    }
+                }
+            }
+        }
         // A number on the button's face -- a Market button's price: white at
         // (3, 2) from the corner, a pixel further while pressed, over black at
         // the four diagonals.
@@ -2349,14 +2482,27 @@ void DrawUnitPanel(SDL_Renderer* sdl_r, ECS::Simulation& sim, int win_w, int win
     // difference from the dat's own unit.
     const auto* rules = owner != Core::PLAYER_GAIA
         ? ECS::Players::UnitOf(registry, owner, slot_id) : nullptr;
+    if (const auto* battery = ECS::transport_combat::fightingRules(registry, selected)) rules = battery;
     const auto& base_units = Core::Rules::Get().units;
     const Core::Rules::UnitRules* base =
         unit_id >= 0 && unit_id < static_cast<int>(base_units.size()) ? &base_units[unit_id]
                                                                       : nullptr;
 
-    const std::string& name = cfg.GetUnitName(unit_id);
+    const auto* worldJob = registry.try_get<ECS::Components::WorldJob>(selected);
+    const std::string& name = worldJob != nullptr
+        ? (worldJob->phase == ECS::Components::WorldJobPhase::Working ? Core::worldcraft::jobName(worldJob->kind) :
+            Core::worldcraft::text("growing"))
+        : cfg.GetUnitName(unit_id);
     if (!name.empty()) {
         Text::Draw(sdl_r, Text::kGeorgia9B, layout.name.x, layout.name.y, name, kBlack);
+    }
+    if (worldJob != nullptr) {
+        const int progress = worldJob->phase == ECS::Components::WorldJobPhase::Working
+            ? (worldJob->workedMs * Core::Fixed32(100) / Core::Fixed32(worldJob->workMs)).ToInt()
+            : 100 - worldJob->growthLeftMs * 100 / Core::worldcraft::plantRules().growthMs;
+        const std::string label = Core::isUnitConstruction(worldJob->kind) && progress == 100
+            ? (worldJob->kind == Core::WorldJobKind::GrowGorynych ? Core::gorynych::settings().m_populationWait : worldJob->kind == Core::WorldJobKind::BuildTransport ? Core::trojan_horse::settings().m_populationWait : Core::treeman::settings().populationWait) : std::to_string(progress) + "%";
+        Text::Draw(sdl_r, Text::kArial8, layout.stat_text.x, layout.stat_text.y, label, kBlack);
     }
 
     // The portrait sits a little into the parchment: two rows of its shadow
@@ -2365,7 +2511,16 @@ void DrawUnitPanel(SDL_Renderer* sdl_r, ECS::Simulation& sim, int win_w, int win
     Fill(sdl_r, layout.portrait.x - 2, layout.portrait.y - 1, 1, 37, kPortraitShadowOuter);
     Fill(sdl_r, layout.portrait.x - 1, layout.portrait.y - 1, 37, 1, kPortraitShadowInner);
     Fill(sdl_r, layout.portrait.x - 1, layout.portrait.y, 1, 36, kPortraitShadowInner);
-    DrawIcon(sdl_r, IconSheetFor(unit_id), ui->icon,
+    if (worldJob != nullptr && Core::isEarthwork(worldJob->kind))
+        earthwork_marker::draw(sdl_r, worldJob->kind, static_cast<float>(layout.portrait.x + 18),
+            static_cast<float>(layout.portrait.y + 22), 0.5f);
+    else if (unit_id == Core::trojan_horse::unitId)
+        drawAddonIcon(sdl_r, SDL_Rect{layout.portrait.x, layout.portrait.y, 36, 36}, owner, 255, Core::trojan_horse::idleGraphic);
+    else if (Core::gorynych::isUnit(unit_id))
+        drawAddonIcon(sdl_r, SDL_Rect{layout.portrait.x, layout.portrait.y, 36, 36}, owner, 255, Core::gorynych::idleGraphic);
+    else if (unit_id == Core::treeman::unitId || unit_id == Core::treeman::wildUnitId)
+        drawAddonIcon(sdl_r, SDL_Rect{layout.portrait.x, layout.portrait.y, 36, 36}, owner);
+    else DrawIcon(sdl_r, IconSheetFor(unit_id), ui->icon,
              SDL_Rect{layout.portrait.x, layout.portrait.y, 36, 36},
              owner != Core::PLAYER_GAIA ? owner : LocalViewer(), 255);
 
@@ -2520,7 +2675,13 @@ void DrawSelectionCards(SDL_Renderer* sdl_r, ECS::Simulation& sim, int win_w, in
         // The icon at its own size, its hit points over its bottom two rows.
         Fill(sdl_r, r.x + 2, r.y + 2, r.w - 4, r.h - 4, kBlack);
         if (ui) {
-            DrawIcon(sdl_r, IconSheetFor(unit_id), ui->icon,
+            if (unit_id == Core::trojan_horse::unitId)
+                drawAddonIcon(sdl_r, SDL_Rect{r.x + 2, r.y + 2, r.w - 4, r.h - 4}, owner, 255, Core::trojan_horse::idleGraphic);
+            else if (Core::gorynych::isUnit(unit_id))
+                drawAddonIcon(sdl_r, SDL_Rect{r.x + 2, r.y + 2, r.w - 4, r.h - 4}, owner, 255, Core::gorynych::idleGraphic);
+            else if (unit_id == Core::treeman::unitId || unit_id == Core::treeman::wildUnitId)
+                drawAddonIcon(sdl_r, SDL_Rect{r.x + 2, r.y + 2, r.w - 4, r.h - 4}, owner);
+            else DrawIcon(sdl_r, IconSheetFor(unit_id), ui->icon,
                      SDL_Rect{r.x + 2, r.y + 2, r.w - 4, r.h - 4}, owner, 255);
         }
         if (const auto* health = registry.try_get<ECS::Components::Health>(card.unit)) {
@@ -2543,6 +2704,30 @@ const UIRenderer::Command* HoveredCommand(const UIRenderer::Command* commands, i
 } // namespace
 
 std::string UIRenderer::CommandHelp(ECS::Simulation& sim, const Command& command) {
+    if (command.kind == CommandKind::SwitchPage && command.target_page == waterworkPage)
+        return Core::worldcraft::text("waterwork_menu");
+    if (command.kind == CommandKind::WaterWidth)
+        return Core::worldcraft::text("water_width") + ": " + std::to_string(command.m_width);
+    if (command.kind == CommandKind::SwitchPage && command.target_page == earthworkPage)
+        return Core::worldcraft::text("earthwork_menu");
+    if (command.kind == CommandKind::EarthworkHeight)
+        return Core::worldcraft::heightName(command.height) + ". " + Core::worldcraft::text("height_help");
+    if (command.kind == CommandKind::Earthwork)
+        return Core::worldcraft::text(command.choice == static_cast<int>(Core::PlantShape::Area) ? "area_shape" : "line_shape") +
+            ". " + (command.jobKind == Core::WorldJobKind::RaiseGround ? Core::worldcraft::heightName(command.height) + ". " : "") +
+            (Core::isWaterwork(command.jobKind) && command.choice == static_cast<int>(Core::PlantShape::Line) ?
+                Core::worldcraft::text("water_width") + ": " + std::to_string(command.m_width) + ". " : "") +
+            Core::worldcraft::earthworkHelp(command.jobKind);
+    if (command.kind == CommandKind::PlantTree && command.jobKind == Core::WorldJobKind::GrowGorynych)
+        return Core::gorynych::settings().m_grow + ". " + Core::gorynych::settings().m_help;
+    if (command.kind == CommandKind::PlantTree && command.jobKind == Core::WorldJobKind::BuildTransport)
+        return Core::trojan_horse::settings().m_build + ". " + Core::trojan_horse::settings().m_help;
+    if (command.kind == CommandKind::PlantTree && command.jobKind == Core::WorldJobKind::GrowTreeman)
+        return Core::treeman::settings().grow + ". " + Core::treeman::settings().help;
+    if (command.kind == CommandKind::PlantTree)
+        return Core::worldcraft::text(command.choice == static_cast<int>(Core::PlantShape::Area)
+            ? "area" : "line") + ". " + Core::worldcraft::plantHelp();
+    if (command.kind == CommandKind::CancelPlanting) return Core::worldcraft::text("cancel_help");
     auto& cfg = Core::ConfigManager::Get();
     std::string text;
     if (command.kind == CommandKind::Research) {
@@ -2572,6 +2757,8 @@ std::string UIRenderer::CommandHelp(ECS::Simulation& sim, const Command& command
         text = at == std::string::npos
             ? help
             : help.substr(0, at) + std::to_string(command.label) + help.substr(at + 2);
+    } else if (command.kind == CommandKind::Unload && command.unit_id == Core::trojan_horse::unitId) {
+        text = Core::trojan_horse::settings().m_unloadHelp;
     } else if (command.name_string >= 0) {
         text = Core::Strings::Get(command.name_string);
     }
@@ -2632,10 +2819,28 @@ void UIRenderer::DrawHelpText(ECS::Simulation& sim, SDL_Renderer* sdl_r, int win
         case kEconomicMode: text = Core::Strings::Get(41053); break;
         default: break;
         }
+    } else if (int x = 0, y = 0; [&] {
+        Core::PlantShape shape;
+        return Core::InputManager::Get().planting(x, y, shape);
+    }()) {
+        text = Core::worldcraft::text("choose_site");
+        const auto kind = Core::InputManager::Get().workKind();
+        if (Core::isWaterwork(kind))
+            text = Core::worldcraft::text("water_width") + ": " + std::to_string(Core::InputManager::Get().workWidth()) + ". " + text;
+        if (Core::isEarthwork(kind) || Core::isUnitConstruction(kind))
+            text = Core::worldcraft::jobName(kind) + ". " + text;
+        if (kind == Core::WorldJobKind::RaiseGround)
+            text = Core::worldcraft::heightName(Core::InputManager::Get().workHeight()) + ". " + text;
+        if (const auto at = text.find("{limit}"); at != std::string::npos)
+            text.replace(at, 7, std::to_string(Core::worldcraft::siteLimit));
+    } else if (hud.m_worldHintUnitId >= 0) {
+        const auto* unit = Core::ConfigManager::Get().GetUnitInterface(hud.m_worldHintUnitId);
+        if (unit != nullptr) text = unit->help;
     } else if (hud.world_hint >= 0) {
         text = Core::Strings::Get(hud.world_hint);
     }
     hud.world_hint = -1;
+    hud.m_worldHintUnitId = -1;
     if (text.empty() || !hud.help) return;
 
     // In its box over the map just above the panel, the map darkened through

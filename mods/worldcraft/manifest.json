@@ -1,0 +1,8 @@
+{
+  "id": "worldcraft",
+  "version": "0.4.0",
+  "schema": 1,
+  "rules": "rules.json",
+  "graphics": "graphics.json",
+  "strings": "strings.en.json"
+}

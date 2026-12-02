@@ -1,7 +1,8 @@
-#pragma once
+﻿#pragma once
 #include <SDL2/SDL.h>
 #include <string>
 #include "core/Types.h"
+#include "core/Command.h"
 #include "ecs/Simulation.h"
 
 namespace Rendering {
@@ -15,6 +16,7 @@ class Renderer;
 //
 // Every screen rectangle the interface uses is produced by a function here, and
 // the input code hit-tests against those same functions.
+// Рисует игровую панель, формирует команды и хранит состояние её экранов.
 class UIRenderer {
 public:
     // The interface's two parts, each drawn at its own size (the Options' Top
@@ -113,7 +115,13 @@ public:
         CancelOrder,  // the order waiting for its target, or the building being placed, given up
         BackToWork,   // the villagers inside the selected building sent back to work
         Caption,      // words in a slot, not a button: the Market's "Sell:"
+        PlantTree,
+        Earthwork,
+        EarthworkHeight,
+        WaterWidth,
+        CancelPlanting,
     };
+    // Описывает действие, параметры и отображение кнопки приказа.
     struct Command {
         CommandKind kind = CommandKind::Produce;
         // Its place in the grid, 1 to 15 along the rows.
@@ -127,6 +135,9 @@ public:
         // For a Stance or Formation button: which one. For a Sell or Buy
         // button: the dat resource.
         int choice = -1;
+        Core::WorldJobKind jobKind = Core::WorldJobKind::PlantTree;
+        int height = Core::mountainHeight;
+        int m_width = 1;
         // A number the button shows on its face -- a Market button's price --
         // or -1.
         int label = -1;
@@ -150,6 +161,8 @@ public:
         bool enabled = false;
     };
     static constexpr int kCommandSlots = 15;   // a 5x3 grid
+    static constexpr int earthworkPage = 100;
+    static constexpr int waterworkPage = 101;
 
     // What clicking a button asks the world to do. Page switches are the
     // interface's own business and never reach here.
@@ -157,7 +170,7 @@ public:
                         SetStance, Stop, Ungarrison, TownBell, Patrol, Guard, Follow,
                         Garrison, Repair, Sell, Buy, LockGate, Pack, Treason, Convert,
                         Heal, Unload, GatherPoint, RemoveGatherPoint, CancelOrder,
-                        BackToWork, Form, Disband };
+                        BackToWork, Form, Disband, PlantTree, Earthwork, CancelPlanting };
 
     // The formation the player last chose; a group move marches in it.
     static Core::Formation CurrentFormation();
@@ -256,6 +269,7 @@ public:
     // A line of help for the lower-left corner, set by whoever knows what the
     // cursor is over in the world; cleared every frame.
     static void SetWorldHint(int string_id);
+    static void setWorldUnitHint(int unitId);
     // The hint the pointer's place in the world set this frame (-1: none).
     static int WorldHint();
 

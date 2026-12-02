@@ -1,7 +1,8 @@
-#include <iostream>
+﻿#include <iostream>
 #include <algorithm>
 #include <chrono>
 #include <memory>
+#include <filesystem>
 #include <thread>
 #include <string>
 #include <cstdlib>
@@ -16,6 +17,11 @@
 #include "ecs/components/Owner.h"
 #include "ecs/components/Worker.h"
 #include "core/Command.h"
+#include "core/ContentIdentity.h"
+#include "core/Worldcraft.h"
+#include "core/Treeman.h"
+#include "core/TrojanHorse.h"
+#include "core/Gorynych.h"
 #include "core/CommandQueue.h"
 #include "verify/AIGame.h"
 #include "verify/Harness.h"
@@ -188,7 +194,18 @@ struct Launch {
     HAL::Window::Config window;
 };
 
-bool LoadData() {
+bool LoadData(const std::string& worldcraftLanguage) {
+    std::string contentError;
+    if (!Core::worldcraft::load("../mods/worldcraft", contentError, worldcraftLanguage))
+    {
+      std::cerr << "[Worldcraft] " << contentError << std::endl;
+      return false;
+    }
+    if (!Core::content::load("../assets", contentError))
+    {
+      std::cerr << "[Content] " << contentError << std::endl;
+      return false;
+    }
     if (!Core::ConfigManager::Get().LoadExtractedData("../assets/extracted_data/units.json", "../assets/extracted_data/graphics.json")) {
         std::cerr << "[App] Failed to load unit definitions." << std::endl;
         return false;
@@ -224,6 +241,14 @@ bool LoadData() {
     // The game's text, by string id.
     Core::Strings::Load("../assets/extracted_data/strings.json");
     Core::Hotkeys::Load("../assets/extracted_data/hotkeys.json");
+    if (!Core::treeman::load("../mods/worldcraft/treeman", contentError) ||
+        !Core::trojan_horse::load("../mods/worldcraft/transport", contentError) ||
+        !Core::gorynych::load("../mods/worldcraft/gorynych", contentError) ||
+        !Core::worldcraft::validateArt(contentError))
+    {
+      std::cerr << "[Worldcraft] " << contentError << std::endl;
+      return false;
+    }
     // The random map scripts and AI. Opened before the simulation, whose map
     // generation runs a script, and before the window, since --verify
     // generates a map without one.
@@ -236,7 +261,10 @@ void ParseFlags(int argc, char* argv[], Launch& launch) {
     auto& win_config = launch.window;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
-        if (arg == "--vsync") {
+        if (arg == "--worldcraft-language" && i + 1 < argc) {
+            // Already validated before loading the add-on and its unit names.
+            ++i;
+        } else if (arg == "--vsync") {
             win_config.vsync = true;
         } else if (arg == "--no-vsync") {
             // Benchmarking: frames as fast as the frame cap allows.
@@ -1490,7 +1518,7 @@ GameEnd RunGame(HAL::Window& window, Rendering::Renderer& renderer, Core::GameSe
                 if (recording_on) Save::TakeTurn(recording, sim->Tick() + 1);
                 sim->Update(kTickMs);
                 if (recording_on) Save::Witness(recording, *sim);
-                Net::TickDone(session, sim->GetRegistry());
+                Net::TickDone(session, *sim);
                 accumulator -= kTick;
             }
             renderer.banner = session.desynced ? Core::Strings::Get(Core::Strings::Id::OutOfSync)
@@ -1809,6 +1837,26 @@ void PrintToLog() {
 
 int main(int argc, char* argv[]) {
     if (!HAL::Platform::Start(argc, argv)) return 0;
+#ifdef _WIN32
+    // Installed games resolve their data and language beside the executable.
+    const std::unique_ptr<char, decltype(&SDL_free)> basePath(SDL_GetBasePath(), SDL_free);
+    if (!basePath)
+    {
+      std::cerr << "[App] cannot locate the executable: " << SDL_GetError() << std::endl;
+      return -1;
+    }
+    try
+    {
+      const auto executableDirectory = std::filesystem::u8path(basePath.get());
+      if (std::filesystem::exists(executableDirectory / "../.openaok-worldcraft"))
+        std::filesystem::current_path(executableDirectory);
+    }
+    catch (const std::exception& error)
+    {
+      std::cerr << "[App] cannot enter the installed game directory: " << error.what() << std::endl;
+      return -1;
+    }
+#endif
 #ifdef __ANDROID__
     PrintToLog();
     // A phone has OpenGL ES, not desktop OpenGL. The game's data, a folder the
@@ -1848,7 +1896,32 @@ int main(int argc, char* argv[]) {
 #endif
     SDL_SetHint(SDL_HINT_RENDER_BATCHING, "1");
 
-    if (!LoadData()) return -1;
+    std::string worldcraftLanguage;
+    for (int i = 1; i < argc; ++i)
+    {
+      if (std::string(argv[i]) != "--worldcraft-language") continue;
+      if (i + 1 >= argc)
+      {
+        std::cerr << "[Worldcraft] --worldcraft-language requires en or ru" << std::endl;
+        return -1;
+      }
+      worldcraftLanguage = argv[++i];
+      if (worldcraftLanguage != "en" && worldcraftLanguage != "ru")
+      {
+        std::cerr << "[Worldcraft] unsupported language: " << worldcraftLanguage << "; expected en or ru" << std::endl;
+        return -1;
+      }
+    }
+    if (worldcraftLanguage.empty())
+    {
+      std::string languageError;
+      if (!Core::worldcraft::loadLanguagePreference("worldcraft-language.txt", worldcraftLanguage, languageError))
+      {
+        std::cerr << "[Worldcraft] " << languageError << std::endl;
+        return -1;
+      }
+    }
+    if (!LoadData(worldcraftLanguage)) return -1;
 
     Launch launch;
     launch.window.title = "OpenAoK";
@@ -1906,6 +1979,13 @@ int main(int argc, char* argv[]) {
                                        "../assets/original/Data/graphics.drs",
                                        "../assets/original/interfac_extracted/50500.bina")) {
         std::cerr << "[App] Failed to open graphics.drs." << std::endl;
+        return -1;
+    }
+
+    if (!HAL::GraphicCache::Get().OpenWorldPack(Core::treeman::archivePath) ||
+        !HAL::GraphicCache::Get().OpenWorldPack(Core::trojan_horse::archivePath) ||
+        !HAL::GraphicCache::Get().OpenWorldPack(Core::gorynych::archivePath)) {
+        std::cerr << "[App] Failed to load a Worldcraft unit graphics archive (missing or colliding ids)." << std::endl;
         return -1;
     }
 

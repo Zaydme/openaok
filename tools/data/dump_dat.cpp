@@ -1,4 +1,4 @@
-// Prints the tables the data extractors need from EMPIRES2.DAT as JSON on
+﻿// Prints the tables the data extractors need from EMPIRES2.DAT as JSON on
 // stdout: terrains, units, rules, technologies, effects, graphics, sounds and
 // the tech tree.
 //

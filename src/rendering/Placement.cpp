@@ -1,4 +1,4 @@
-#include "rendering/Placement.h"
+﻿#include "rendering/Placement.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +10,10 @@
 #include "ecs/Players.h"
 #include "ecs/Techs.h"
 #include "ecs/Walls.h"
+#include "ecs/WorldJobs.h"
+#include "ecs/Earthworks.h"
+#include "core/Worldcraft.h"
+#include "core/Treeman.h"
 #include "hal/Window.h"
 #include "rendering/Ground.h"
 #include "rendering/Renderer.h"
@@ -35,7 +39,11 @@ bool Collect(ECS::Simulation& sim, const Renderer& renderer, std::vector<Piece>&
     pieces.clear();
     outline = Outline{};
     int button_id = -1;
-    if (!Core::InputManager::Get().PlacingBuilding(button_id)) return false;
+    int plantFromX = 0, plantFromY = 0;
+    Core::PlantShape plantShape;
+    const bool isPlanting = Core::InputManager::Get().planting(plantFromX, plantFromY, plantShape);
+    if (!Core::InputManager::Get().PlacingBuilding(button_id) && !isPlanting) return false;
+    if (isPlanting) button_id = Core::worldcraft::plantRules().treeUnit;
 
     auto& cfg = Core::ConfigManager::Get();
     // What the button actually puts up, and in whose art: the Town Center's
@@ -57,13 +65,13 @@ bool Collect(ECS::Simulation& sim, const Renderer& renderer, std::vector<Piece>&
         SDL_GetMouseState(&mx, &my);
     }
     const float inv_zoom = 1.0f / renderer.camera_zoom;
-    const auto world = Ground::Pick(grid, renderer.camera_x + mx * inv_zoom,
+    const auto world = Ground::Pick(Ground::SeenGrid(sim), renderer.camera_x + mx * inv_zoom,
                                     renderer.camera_y + my * inv_zoom);
     // The tile under the cursor: tiles are centred on whole numbers. A wall
     // is laid tile by tile; anything else is placed with its middle there.
     int tile_x = static_cast<int>(std::floor(world.first + 0.5f));
     int tile_y = static_cast<int>(std::floor(world.second + 0.5f));
-    if (!ECS::Walls::IsWall(unit_id) && !ECS::Walls::IsGate(unit_id)) {
+    if (!isPlanting && !ECS::Walls::IsWall(unit_id) && !ECS::Walls::IsGate(unit_id)) {
         OriginTile(unit_id, world.first, world.second, tile_x, tile_y);
     }
     // Drawn about the footprint's middle, as the finished building is.
@@ -93,7 +101,49 @@ bool Collect(ECS::Simulation& sim, const Renderer& renderer, std::vector<Piece>&
         pieces.push_back(piece);
     };
 
-    if (ECS::Walls::IsWall(button_id) || ECS::Walls::IsGate(button_id)) {
+    if (isPlanting) {
+        plantFromX = tile_x; plantFromY = tile_y;
+        Core::InputManager::Get().planting(plantFromX, plantFromY, plantShape);
+        const auto& rules = Core::worldcraft::plantRules();
+        const auto kind = Core::InputManager::Get().workKind();
+        const auto art = cfg.GetUnitGraphicById(Core::isUnitConstruction(kind) ? Core::worldcraft::builtUnit(kind) :
+            Core::isEarthwork(kind) ? rules.siteUnit : rules.growingUnit, "idle_graphic0");
+        const Core::PlantLayoutCommand plan{{}, plantFromX, plantFromY, tile_x, tile_y, plantShape, false, viewer, kind,
+            Core::InputManager::Get().workHeight(), Core::InputManager::Get().workWidth()};
+        const auto tiles = ECS::world_jobs::layout(grid, plan);
+        const auto* player = ECS::Players::Find(registry, viewer);
+        int wood = player != nullptr ? ECS::Players::Stock(*player, Core::ResourceType::Wood) : 0;
+        int gold = player != nullptr ? ECS::Players::Stock(*player, Core::ResourceType::Gold) : 0;
+        for (const auto& [x, y] : tiles) {
+            const int levels = ECS::world_jobs::layoutLevels(plan, x, y);
+            const bool allowed = Core::isEarthwork(kind) ? ECS::earthworks::canWork(registry, grid, viewer, x, y, kind, levels) :
+                ECS::world_jobs::canPlant(registry, grid, viewer, x, y);
+            const int steps = Core::isEarthwork(kind) ?
+                std::max(1, std::abs(ECS::earthworks::targetLevel(grid.GetTile(x, y), kind, levels) - grid.GetTile(x, y).elevation)) : 1;
+            const int cost = Core::worldcraft::workRules(kind).woodCost * steps;
+            const int goldCost = Core::worldcraft::workRules(kind).goldCost;
+            const bool clear = allowed && wood >= cost && gold >= goldCost;
+            if (clear) { wood -= cost; gold -= goldCost; }
+            if (Core::isEarthwork(kind)) {
+                Piece piece;
+                piece.wx = static_cast<float>(x); piece.wy = static_cast<float>(y);
+                piece.earthworkKind = kind; piece.clear = clear;
+                pieces.push_back(piece);
+            } else add(art.slp_id, 0, static_cast<float>(x), static_cast<float>(y), clear, false);
+        }
+        if (tiles.empty() && Core::isEarthwork(kind)) {
+            Piece piece;
+            piece.wx = static_cast<float>(tile_x); piece.wy = static_cast<float>(tile_y); piece.earthworkKind = kind;
+            pieces.push_back(piece);
+        } else if (tiles.empty()) add(art.slp_id, 0, static_cast<float>(tile_x), static_cast<float>(tile_y), false, false);
+        if (Core::isEarthwork(kind) && plantFromX == tile_x && plantFromY == tile_y) {
+            outline.shown = true;
+            outline.wx = static_cast<float>(tile_x); outline.wy = static_cast<float>(tile_y);
+            outline.rx = outline.ry = static_cast<float>(Core::isWaterwork(kind) ? plan.m_width / 2 :
+                ECS::earthworks::radius(kind, plan.height)) + 0.5f;
+            outline.clear = !pieces.empty() && pieces.front().clear;
+        }
+    } else if (ECS::Walls::IsWall(button_id) || ECS::Walls::IsGate(button_id)) {
         // A wall is previewed segment by segment along the line being dragged,
         // each the piece the line gives it and each checked on its own; a gate
         // as its arch and posts, turned to the wall under the cursor, the arch

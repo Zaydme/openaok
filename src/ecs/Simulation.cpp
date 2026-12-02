@@ -1,4 +1,4 @@
-#include "Simulation.h"
+﻿#include "Simulation.h"
 
 #include <algorithm>
 #include <iostream>
@@ -52,6 +52,8 @@
 #include "ecs/Navigation.h"
 #include "systems/MovementSystem.h"
 #include "systems/WorkerSystem.h"
+#include "ecs/WorldJobs.h"
+#include "ecs/WildTrees.h"
 
 namespace ECS {
 
@@ -250,6 +252,8 @@ void Simulation::Init(const Core::GameSetup& game) {
                            player_starts[i].first, player_starts[i].second);
     }
 
+    wild_trees::populate(*this);
+
     // Allied Town Centers are visible from the start: each team-mate's start
     // is explored as far as its Town Center sees.
     for (size_t i = 0; i < player_starts.size() && i < seats.size(); ++i) {
@@ -306,14 +310,17 @@ void Simulation::Update(int32_t dt_ms) {
     // Siege engines setting up or packing, and packed ones closing on a
     // target, before anything moves.
     { Core::Costs::Scope cost(Core::Costs::Part::Movement); Packing::Update(registry, grid, dt_ms); }
+    world_jobs::prepare(registry);
     { Core::Costs::Scope cost(Core::Costs::Part::Movement); Systems::MovementSystem::Update(registry, grid, dt_ms); }
     { Core::Costs::Scope cost(Core::Costs::Part::Workers); Systems::WorkerSystem::Update(registry, grid, dt_ms); }
+    world_jobs::update(registry, grid, dt_ms);
     { Core::Costs::Scope cost(Core::Costs::Part::Trade); Trade::Update(registry, grid, dt_ms); }
     { Core::Costs::Scope cost(Core::Costs::Part::Garrisons); Garrisons::Update(registry, grid, dt_ms); }
     { Core::Costs::Scope cost(Core::Costs::Part::Duties); Duties::Update(registry, grid, dt_ms); }
     { Core::Costs::Scope cost(Core::Costs::Part::Monks); Monks::Update(registry, grid, dt_ms); }
     { Core::Costs::Scope cost(Core::Costs::Part::Relics); Relics::Update(registry, grid, dt_ms); }
     { Core::Costs::Scope cost(Core::Costs::Part::Animals); Animals::Update(registry, grid, dt_ms); }
+    wild_trees::adopt(registry);
     { Core::Costs::Scope cost(Core::Costs::Part::Combat); Combat::Update(registry, grid, dt_ms); }
     { Core::Costs::Scope cost(Core::Costs::Part::Missiles); Missiles::Update(registry, grid, dt_ms); }
     { Core::Costs::Scope cost(Core::Costs::Part::Mortality); Mortality::Update(registry, grid, dt_ms); }
@@ -331,6 +338,7 @@ void Simulation::Update(int32_t dt_ms) {
     { Core::Costs::Scope cost(Core::Costs::Part::Vision); CalculateVision(); }
     // What each player stops seeing, it remembers as it was.
     { Core::Costs::Scope cost(Core::Costs::Part::Fog); Fog::Update(registry); }
+    world_jobs::observe(registry);
     // What of Gaia's the players now see, the first of them takes.
     { Core::Costs::Scope cost(Core::Costs::Part::Other); Allegiance::Capture(registry, grid); }
     // Last, after everything else that tick.

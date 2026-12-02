@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "unit_id": 1003,
+  "corpse_id": 1004,
+  "template_unit": 35,
+  "wood_cost": 250,
+  "gold_cost": 100,
+  "population": 2,
+  "work_ms": 60000,
+  "seats": 12,
+  "hit_points": 400,
+  "speed_milli": 1600,
+  "radius_milli": 480,
+  "line_of_sight": 6,
+  "corpse_seconds": 60,
+  "spear_range": 4,
+  "spear_projectile": 509,
+  "spear_units": [
+    93,
+    358
+  ]
+}

@@ -1,0 +1,77 @@
+[Russian version](RIVERS-VERIFICATION_ru.txt)
+
+Rivers and water moats — November 11, 2026
+
+Implementation
+  A villager specifies a line 1/3/5 tiles wide or a rectangular area.
+  Rivers and water moats fill with water as their tiles are completed.
+  Drag direction determines the visible river flow.
+  Ships can use sufficiently wide rivers; water moats are closed to ships.
+  Both work types block land movement. Shared work, Shift queues, cancellation
+  with unused-cost refunds, and restoration are supported.
+  Obstacle relocation, waiting for free space, and building protection are retained.
+  Tiles under buildings are skipped, so a channel near a building may have gaps.
+  Water stays at a fixed level; water spreading and flooding are not simulated.
+
+Build
+  C++20 / MinGW / SDL2, Build-Native.ps1 -Jobs 8: successful.
+  OpenAoK.exe: 11471818 bytes.
+  SHA256: 46ba28066268baf0bef43bb3fb656d3ff7eaac1748d8209c8685acbdc47e5cd9
+  Verified source snapshot: treeman-unit, before the branch split.
+  Simulation revision 7, protocol 9, saves 17, replays AOKCREC7.
+  Network participants must have matching builds and mod data.
+  Old saves are not automatically converted.
+
+New-mechanic checks
+  Before the changes: rivers=villagers have no river work order.
+  After the changes: rivers=ok.
+  Checked width, no duplicate tiles or diagonal gaps, tile limits, command transfer,
+  rejection of malformed packets, separate land/water routes, building protection,
+  costs, and refunds.
+  Using ordinary commands, villagers built 21 river tiles and 4 moat tiles.
+  Checked saving unfinished work and resuming the match, recording and replay,
+  galley movement, saving a completed channel, filling a moat, river flow hidden
+  by fog of war, and its reappearance after exploration.
+  rivernet=ok: two TCP participants built a river as a line of width 3 and a moat
+  as an area, completing 30000 ticks with identical world states.
+  18 checks of existing mechanics passed before the final run.
+  The control simulation reproduced the previous reference twice:
+    entities=1980 ticks=3000 hash=81c5afed8b236eaa
+  The GOLDEN reference was not changed.
+
+Final full run
+  130 scenarios checked; 127 passed, duration 211.3 seconds.
+  All 20 targeted Verify-Rivers.py scenarios are among the successful checks.
+  The same three failures as before the changes remain:
+    ai=a hardest computer player reached the Feudal Age late
+    scenario=DEMO.SCN unread: cannot open the file
+    editor=DEMO.SCN unread: cannot open
+  The overall process returned exit code 3 because of these scenarios.
+  Violations of the fixed-point rule in simulation code: 0.
+  Final log: OpenAoK-build-support/logs/rivers-after.summary.json.
+
+Visual verification
+  Checked the width menu, Russian tooltips, completed river with a galley, and moat.
+  On the first run, automatic exit after saving a screenshot returned
+  0xC0000005; the cause is unknown. The next three runs exited with code 0,
+  including the same menu again. The crash is not claimed to be fixed.
+  The same exit code was recorded earlier in hotkey-exit-before-fix.json.
+  Screenshots: OpenAoK-build-support/captures/earthworks/rivers-demo.png,
+  rivers-finished.png, rivers-controls-retry.png.
+  Demonstration match: OpenAoK-build-support/captures/rivers/waterworks.sav.
+  Launch: OpenAoK-build-support/Play-Rivers-Demo.cmd.
+
+Rechecking
+  From OpenAoK-source: python local-support/Verify-Rivers.py
+  Full run from OpenAoK-build-support: python Verify-Baseline.py
+  Formatting of 31 changed source files was checked with Normalize-CppSourceFormat.ps1:
+  UTF-8 BOM / CRLF, no differences. git diff --check: passed.
+  Original and extracted game data, builds, screenshots, and saves
+  remain outside the source repository. No installer was created at this stage.
+
+Branch split, November 11, 2026
+  The treant was separated into treeman and merged into main through PR #3.
+  After the merge, water was created from main; river changes were moved separately.
+  Game source, rules, and artwork were compared with the backup snapshot.
+  No local rebuild or gameplay tests were run during the split;
+  the results above refer to the original verification before the split.

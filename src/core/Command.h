@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <cstdint>
 #include <string>
 #include <variant>
@@ -372,6 +372,93 @@ struct DisbandCommand {
     PlayerId player;
 };
 
+enum class WorldJobKind : uint8_t { PlantTree = 1, RaiseGround, DigDitch, RestoreGround, DigChannel, DigLake, GrowTreeman, DigRiver, DigWaterMoat, BuildTransport, GrowGorynych };
+
+constexpr bool isWaterwork(WorldJobKind kind)
+{
+  return kind == WorldJobKind::DigRiver || kind == WorldJobKind::DigWaterMoat;
+}
+constexpr bool isWaterWidth(int width) { return width == 1 || width == 3 || width == 5; }
+
+// Clockwise in world coordinates: east, southeast, south, ...; zero is still water.
+constexpr int riverStepX(uint8_t direction)
+{
+  return direction == 1 || direction == 2 || direction == 8 ? 1 : direction >= 4 && direction <= 6 ? -1 : 0;
+}
+constexpr int riverStepY(uint8_t direction)
+{
+  return direction >= 2 && direction <= 4 ? 1 : direction >= 6 && direction <= 8 ? -1 : 0;
+}
+constexpr uint8_t riverDirection(int fromX, int fromY, int toX, int toY)
+{
+  const int dx = (toX > fromX) - (toX < fromX), dy = (toY > fromY) - (toY < fromY);
+  for (uint8_t direction = 1; direction <= 8; ++direction)
+    if (riverStepX(direction) == dx && riverStepY(direction) == dy) return direction;
+  return 1;
+}
+
+constexpr int hillHeight = 4;
+constexpr int mountainHeight = 12;
+constexpr int highMountainHeight = 18;
+constexpr bool isMountainHeight(int height)
+{
+  return height == hillHeight || height == mountainHeight || height == highMountainHeight;
+}
+
+constexpr bool isEarthwork(WorldJobKind kind)
+{
+  return kind == WorldJobKind::RaiseGround || kind == WorldJobKind::DigDitch ||
+    kind == WorldJobKind::RestoreGround || kind == WorldJobKind::DigChannel || kind == WorldJobKind::DigLake || isWaterwork(kind);
+}
+
+constexpr bool isUnitConstruction(WorldJobKind kind)
+{
+  return kind == WorldJobKind::GrowGorynych || kind == WorldJobKind::GrowTreeman || kind == WorldJobKind::BuildTransport;
+}
+
+constexpr bool isWorldJobKind(WorldJobKind kind)
+{
+  return kind == WorldJobKind::PlantTree || isUnitConstruction(kind) || isEarthwork(kind);
+}
+
+// Передаёт приказ группе жителей выполнить или поставить в очередь работу на клетке.
+struct WorldJobCommand
+{
+  std::vector<entt::entity> workers;
+  WorldJobKind kind = WorldJobKind::PlantTree;
+  int32_t tileX = 0;
+  int32_t tileY = 0;
+  bool append = false;
+  PlayerId player = PLAYER_NONE;
+  int32_t height = mountainHeight;
+  uint8_t m_flowDirection = 0;
+};
+
+// Отменяет принадлежащий игроку участок работы с возвратом остатка стоимости.
+struct CancelWorldJobCommand
+{
+  entt::entity site = entt::null;
+  PlayerId player = PLAYER_NONE;
+};
+
+enum class PlantShape : uint8_t { Line, Area };
+
+// Описывает линию или область земляных работ и посадки, включая ширину водного русла.
+struct PlantLayoutCommand
+{
+  std::vector<entt::entity> workers;
+  int32_t fromX = 0;
+  int32_t fromY = 0;
+  int32_t toX = 0;
+  int32_t toY = 0;
+  PlantShape shape = PlantShape::Line;
+  bool append = false;
+  PlayerId player = PLAYER_NONE;
+  WorldJobKind kind = WorldJobKind::PlantTree;
+  int32_t height = mountainHeight;
+  int32_t m_width = 1;
+};
+
 using Command = std::variant<MoveCommand, GatherCommand, AttackCommand,
                              BuildCommand, DeleteCommand, TrainCommand,
                              CancelTrainCommand, ResearchCommand, RallyCommand,
@@ -386,6 +473,6 @@ using Command = std::variant<MoveCommand, GatherCommand, AttackCommand,
                              ComputerResourceCommand, SelectionCommand,
                              WaypointCommand, TreasonCommand, DropOffCommand,
                              BackToWorkCommand, FormCommand, DisbandCommand,
-                             DifficultyCommand>;
+                             DifficultyCommand, WorldJobCommand, CancelWorldJobCommand, PlantLayoutCommand>;
 
 } // namespace Core

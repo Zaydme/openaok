@@ -1,5 +1,7 @@
-#include "ecs/Buildings.h"
+﻿#include "ecs/Buildings.h"
+#include "ecs/TransportCombat.h"
 #include "ecs/Combat.h"
+#include "ecs/Flight.h"
 #include "ecs/Nearby.h"
 
 #include <algorithm>
@@ -167,6 +169,7 @@ Core::Fixed32 SearchReach(const R::UnitRules& rules, bool building) {
 // building whose walls touch it.
 bool CanReach(const entt::registry& registry, const Physics::Grid& grid, entt::entity self,
               entt::entity other, const R::UnitRules& rules) {
+    if (flight::isFlying(registry, other) && !Shoots(rules)) return false;
     if (Shoots(rules)) return true;
     const Physics::Layer layer = Navigation::LayerOf(registry, grid, self);
     const auto& at = registry.get<Components::Transform>(other).position;
@@ -668,6 +671,12 @@ bool PlanChase(entt::registry& registry, const Physics::Grid& grid, entt::entity
                entt::entity target, const R::UnitRules& rules) {
     const auto& from = registry.get<Components::Transform>(self).position;
     const auto& at = registry.get<Components::Transform>(target).position;
+    if (flight::isFlying(registry, self))
+    {
+      registry.emplace_or_replace<Components::Path>(self,
+        Navigation::Route(registry, grid, self, from, at, target, Reach(rules)));
+      return true;
+    }
     const Physics::Layer layer = Navigation::LayerOf(registry, grid, self);
     // Far off, a route another planned this pass from beside it.
     const bool far = Gap(registry, self, target) > kChaseNear;
@@ -779,6 +788,7 @@ void MeleeBlast(const entt::registry& registry, const Physics::Grid& grid, entt:
     auto all = registry.view<const Components::Transform, const Components::Health>();
     for (auto other : all) {
         if (other == self || other == target || !Alive(registry, other)) continue;
+        if (flight::isFlying(registry, other)) continue;
         if (Friendly(registry, self, other)) continue;
         if (OwnerOf(registry, other) == Core::PLAYER_GAIA && !Hostile(registry, self, other)) {
             continue;
@@ -834,6 +844,7 @@ void Face(entt::registry& registry, entt::entity self, entt::entity target) {
 // Both by the table the entity plays by: its owner's, or a converted unit's
 // maker's (Components::RulesOf).
 const R::UnitRules* FightingRules(const entt::registry& registry, entt::entity entity) {
+    if (const auto* battery = transport_combat::fightingRules(registry, entity)) return battery;
     return Players::RulesFor(registry, entity, Villagers::DisplayUnit(registry, entity));
 }
 
@@ -948,6 +959,8 @@ void Engage(entt::registry& registry, entt::entity attacker, entt::entity target
             bool ordered) {
     auto* combat = registry.try_get<Combat>(attacker);
     if (combat == nullptr || attacker == target || !registry.valid(target)) return;
+    const auto* attackRules = FightingRules(registry, attacker);
+    if (flight::isFlying(registry, target) && (attackRules == nullptr || !Shoots(*attackRules))) return;
     if (!combat->has_post || combat->state == CombatState::Idle) {
         combat->post = registry.get<Components::Transform>(attacker).position;
         combat->has_post = true;
@@ -1086,6 +1099,7 @@ void Hurt(entt::registry& registry, Physics::Grid& grid, entt::entity target,
 }
 
 void Update(entt::registry& registry, Physics::Grid& grid, int32_t dt_ms) {
+    transport_combat::refreshAll(registry);
     if (auto* warnings = registry.ctx().find<Warnings>(); warnings != nullptr && !warnings->list.empty()) {
         const auto list = std::move(warnings->list);
         warnings->list.clear();
@@ -1126,7 +1140,10 @@ void Update(entt::registry& registry, Physics::Grid& grid, int32_t dt_ms) {
         const Core::PlayerId rules_player = makers.contains(self)   ? makers.get(self).player
                                             : owners.contains(self) ? owners.get(self).player_id
                                                                     : Core::PLAYER_GAIA;
-        const R::UnitRules* rules = Players::UnitOf(table, rules_player, Villagers::DisplayUnit(registry, self));
+        const bool isHorse = transport_combat::isHorse(registry, self);
+        const R::UnitRules* rules = isHorse ? FightingRules(registry, self) :
+            Players::UnitOf(table, rules_player, Villagers::DisplayUnit(registry, self));
+        if (isHorse && registry.all_of<Components::Landing>(self)) continue;
         if (rules == nullptr || rules->attack_count == 0) continue;
         const bool building = buildings.contains(self);
 
