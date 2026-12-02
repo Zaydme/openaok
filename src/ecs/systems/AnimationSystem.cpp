@@ -1,4 +1,4 @@
-#include "AnimationSystem.h"
+﻿#include "AnimationSystem.h"
 
 #include <algorithm>
 #include "ecs/Felling.h"
@@ -20,15 +20,13 @@
 
 namespace ECS::Systems {
 
-namespace {
-
 // A composite graphic's pieces, from the dat's deltas: each another graphic,
 // or -- a delta naming no graphic -- the composite's own art, at its offset.
 // A galley's standing graphic is a hull, sails and a wake and has no art of
 // its own; a fishing ship's names art missing from the data beside its own,
 // which is what it then shows. Resolved here, on the change of graphic, so
 // drawing it only indexes atlases.
-void ResolvePieces(entt::registry& registry, entt::entity entity, int graphic) {
+void AnimationSystem::ResolvePieces(entt::registry& registry, entt::entity entity, int graphic) {
     const auto& deltas = Core::Media::Deltas(graphic);
     if (deltas.empty()) {
         registry.remove<Components::SpritePieces>(entity);
@@ -53,8 +51,6 @@ void ResolvePieces(entt::registry& registry, entt::entity entity, int graphic) {
     registry.emplace_or_replace<Components::SpritePieces>(entity, pieces);
 }
 
-} // namespace
-
 void AnimationSystem::LoadSet(Components::Animation& anim,
                               const std::string& unit_name) {
     static const char* kFields[] = {
@@ -73,6 +69,18 @@ void AnimationSystem::LoadSet(Components::Animation& anim,
         anim.angles[a] = std::max(1, gfx.angle_count);
         anim.frame_ms[a] = cfg.GetFrameMs(gfx.graphic_id, 80);
     }
+}
+
+void AnimationSystem::LoadSlot(Components::Animation& anim, Components::AnimState state, int graphic) {
+    auto& cfg = Core::ConfigManager::Get();
+    const auto gfx = cfg.GetGraphic(graphic);
+    const int a = static_cast<int>(state);
+    anim.graphic[a] = gfx.slp_id >= 0 ? graphic : -1;
+    anim.slp[a] = gfx.slp_id;
+    anim.frames[a] = gfx.frame_count;
+    anim.angles[a] = std::max(1, gfx.angle_count);
+    anim.frame_ms[a] = cfg.GetFrameMs(graphic, 80);
+    anim.needs_apply = true;
 }
 
 void AnimationSystem::Update(entt::registry& registry, int32_t dt_ms) {

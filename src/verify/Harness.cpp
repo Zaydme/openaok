@@ -134,6 +134,16 @@ int Run(int ticks) {
     if (runs("dropdownrows")) ok &= CheckDropDownRows();
     if (runs("answerdraft")) ok &= CheckAnswerDraft();
     if (runs("dropoffbeyond")) ok &= CheckDropoffBeyond();
+    if (runs("objectart")) ok &= CheckObjectArt();
+    if (runs("stumps")) ok &= CheckStumps();
+    if (runs("forests")) ok &= CheckForests();
+    if (runs("buildstump")) ok &= CheckBuildOverStump();
+    if (runs("felledplaced")) ok &= CheckFelledPlaced();
+    if (runs("groundlayer")) ok &= CheckGroundLayer();
+    if (runs("tcground")) ok &= CheckTownCenterGround();
+    if (runs("hawks")) ok &= CheckHawks();
+    if (runs("carcass")) ok &= CheckCarcassPanel();
+    if (runs("carcassart")) ok &= CheckCarcassArt();
     if (runs("wolves")) ok &= CheckWolves();
     if (runs("lobby")) ok &= CheckLobby();
     if (runs("formations")) ok &= CheckFormations();
