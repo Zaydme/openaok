@@ -226,7 +226,9 @@ players' difficulty, Lock Teams, all technologies, cheats, and for a scenario
 its file, entry and each seat's own starting age.
 
 `hal/Net` carries the messages over non-blocking TCP sockets with Nagle's
-delay turned off, each framed by a four-byte little-endian length. A frame that
+delay turned off, each framed by a four-byte little-endian length. In a
+browser, which has no sockets, `hal/NetWeb.cpp` carries the same bytes over
+WebSockets through the relay in `web/server.js` ([Platforms](/engine/platforms#a-web-browser)). A frame that
 claims more than 64 MiB closes the connection. Every message begins with a
 byte naming its kind:
 

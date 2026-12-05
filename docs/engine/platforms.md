@@ -2,13 +2,13 @@
 
 The original game is a Windows program, played with a mouse and a keyboard on
 a screen of 800x600, 1024x768 or 1280x1024. OpenAoK plays the same game on
-Windows, macOS, Linux, Android phones and tablets, iPhones and iPads, and the
-Nintendo Switch, from the same sources in `src/`.
+Windows, macOS, Linux, Android phones and tablets, iPhones and iPads, the
+Nintendo Switch and a web browser, from the same sources in `src/`.
 
 What differs between machines is kept in a few places: the hardware
 abstraction layer over SDL 2 (`src/hal/`), a handful of lines per platform at
 the top of `main()` in `src/main.cpp`, and each platform's own folder
-(`android/`, `ios/`, `switch/`, `windows/`). This page covers the window and the
+(`android/`, `ios/`, `switch/`, `windows/`, `web/`). This page covers the window and the
 game's frame, the render driver, the texture limits, the platform layer, the
 touch and controller input, and the data folder made for phones and the
 Switch. How to build each one is in [Building from source](/development/).
@@ -75,6 +75,7 @@ platform, before the window opens:
 | Android | `opengles2` | Landscape either way up, touch controls, a game controller, the back button trapped |
 | Nintendo Switch | `opengles2` | Touch controls, the controller |
 | iPhone and iPad | None named: SDL picks its Metal renderer, or OpenGL ES | Landscape either way up, touch controls |
+| A web browser | `opengles2`, which WebGL is to SDL | |
 
 ```cpp
 #elif defined(__SWITCH__)
@@ -349,6 +350,24 @@ simulation is the same fixed-point code as on every other platform, so a
 Windows build plays the determinism game to the same hash and can join the
 others' network games.
 
+## A web browser
+
+The browser build is made with Emscripten (`web/README.md`): WebAssembly, with
+SDL 2 and FreeType as Emscripten's own ports, drawing through WebGL. The page,
+`web/index.html`, fetches the folder of data `web/package.py` makes, the same
+folder a phone plays from less its movies, file by file as its `manifest.txt`
+lists them, and writes it into the page's file system laid out as the source
+tree is; then it enters `build/` and starts the game with `--no-movies`, so
+every `../assets/...` finds its file as on a desktop. The loops that wait on the
+screen run through Emscripten's ASYNCIFY.
+
+A page cannot listen for connections or use TCP or UDP, so `src/hal/NetWeb.cpp`
+gives `hal/Net` over WebSockets to the relay in `web/server.js`, the server that
+also serves the page: the host and the players who join it all connect out to
+it and it pairs them, and the datagrams that find games go through it too. The
+game's bytes cross it unchanged. The relay has no accounts and hosts one game
+at a time, for a machine or a network of your own.
+
 ## Where it lives in the code
 
 - [`src/hal/Window.cpp`](https://github.com/Zaydme/openaok/blob/main/src/hal/Window.cpp): the window, the game's frame scaled into it, the mouse mapped back
@@ -364,3 +383,5 @@ others' network games.
 - [`src/hal/TextInput.cpp`](https://github.com/Zaydme/openaok/blob/main/src/hal/TextInput.cpp): typed text and the system keyboard
 - [`tools/data/package_data.py`](https://github.com/Zaydme/openaok/blob/main/tools/data/package_data.py): the data folder, its manifest and version
 - [`windows/mingw-w64.cmake`](https://github.com/Zaydme/openaok/blob/main/windows/mingw-w64.cmake): the MinGW-w64 toolchain
+- [`src/hal/NetWeb.cpp`](https://github.com/Zaydme/openaok/blob/main/src/hal/NetWeb.cpp): the network over WebSockets in a browser
+- [`web/index.html`](https://github.com/Zaydme/openaok/blob/main/web/index.html), [`web/server.js`](https://github.com/Zaydme/openaok/blob/main/web/server.js): the page that loads the data, and its server and relay

@@ -31,6 +31,9 @@ bash tools/check_determinism.sh  # the gate: must pass before and after every ch
   first start. See `ios/README.md`.
 - Windows: `windows/build.sh` on Debian/Ubuntu with MinGW-w64 lays out the
   folder to unzip in `windows/build/OpenAoK`. See `windows/README.md`.
+- Web: `emcmake cmake -B build-web` and `emmake make -C build-web -j2` with the
+  emsdk; `python3 web/package.py` makes the data and `node web/server.js`
+  serves it. See `web/README.md`.
 
 ## Captures
 

@@ -1,7 +1,7 @@
 # Building from source
 
 OpenAoK builds for macOS and Linux, Android, iPhone and iPad, the Nintendo
-Switch and Windows, all from the same engine sources in `src/`. The
+Switch, Windows and a web browser, all from the same engine sources in `src/`. The
 repository holds none of the game: its data is prepared from your own copy of
 the 1999 CD, by the desktop build itself or by a packaging script that makes a
 data folder for a phone or the Switch.
@@ -245,6 +245,23 @@ On a Mac the same runs in a Debian container
 (`brew install colima docker && colima start`). Playing it is in
 [Windows](/guide/windows).
 
+## A web browser
+
+The browser build needs the [emsdk](https://emscripten.org/docs/getting_started/downloads.html)
+and, to serve it, Node:
+
+```sh
+emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF
+emmake make -C build-web -j2   # build-web/OpenAoK.js and OpenAoK.wasm
+python3 web/package.py         # build-web/OpenAoK-data/; --no-sound for a smaller one
+node web/server.js             # the page, the build, the data and the relay
+```
+
+Each compile of the larger files, and the link, take a few GB of memory, so
+keep `-j` low on a machine with 8 GB. What the page does and how network games
+cross the relay is in [Platforms](/engine/platforms#a-web-browser); running it
+is in `web/README.md`.
+
 ## The documentation site
 
 This site is VitePress, its pages the Markdown in `docs/`. To see it while
@@ -263,8 +280,8 @@ to a page that does not exist. The `Docs` workflow
 
 ## Continuous integration
 
-GitHub Actions builds four of the platforms on every push to `main`, on every
-pull request and on every version tag. None of them needs the game's data, so
+GitHub Actions builds five of the platforms on every push to `main` and every
+pull request, and all but the browser's on every version tag. None of them needs the game's data, so
 none can run the self-check: run `bash tools/check_determinism.sh` on your own
 machine.
 
@@ -274,6 +291,7 @@ machine.
 | `.github/workflows/ios.yml` | `macos-latest` | `ios/build.sh --device --ipa`, unsigned | `OpenAoK-ios` |
 | `.github/workflows/switch.yml` | The `devkitpro/devkita64` container | `OpenAoK.nro`, laid out as `switch/openaok/` with the licences | `OpenAoK-switch` |
 | `.github/workflows/windows.yml` | `ubuntu-latest` with MinGW-w64 | `windows/build.sh` | `OpenAoK-windows` |
+| `.github/workflows/web.yml` | `ubuntu-latest` with the emsdk | `build-web/OpenAoK.js` and `OpenAoK.wasm`; published nowhere | `OpenAoK-web` |
 
 The Switch's workflow also runs on pushes to a branch named `switch`. Each
 workflow keeps its compiler cache (ccache) between runs, keyed by platform.

@@ -398,7 +398,8 @@ the game runs from there.
 
 A phone, a tablet or the Switch plays from a folder of the prepared data,
 made on a computer by `android/package.py`, `ios/package.py` or
-`switch/package.py`, all through `tools/data/package_data.py`. Each first
+`switch/package.py`, all through `tools/data/package_data.py`; so does a web
+browser, from the one `web/package.py` makes. Each first
 prepares the data as `build.sh` does. The folder is laid out as the source
 tree is:
 
