@@ -72,7 +72,7 @@ platform, before the window opens:
 | Platform | Render driver | Also set |
 |---|---|---|
 | Windows, macOS, Linux | `opengl` | |
-| Android | `opengles2` | Landscape either way up, touch controls, the back button trapped |
+| Android | `opengles2` | Landscape either way up, touch controls, a game controller, the back button trapped |
 | Nintendo Switch | `opengles2` | Touch controls, the controller |
 | iPhone and iPad | None named: SDL picks its Metal renderer, or OpenGL ES | Landscape either way up, touch controls |
 
@@ -249,7 +249,7 @@ SDL is linked into the game, it calls SDL's own `SDL_SendMouseMotion` and
 `SDL_SendMouseButton`. SDL then keeps the pointer, the buttons and the
 double-click count as it does for a real mouse.
 
-## The Switch's controller
+## The Switch's controller, and Android's
 
 `hal/Pad` plays the Switch's controller as a mouse and the game's own hotkeys.
 The left stick moves the pointer (at full lean, 1.4 screen heights a second,
@@ -275,7 +275,18 @@ the right stick scrolls the map as the arrow keys do, and with ZL held zooms.
 | D-pad left, right | Slower, faster | Keypad `-` and `+` |
 
 The keys are pressed as though typed, through SDL's own `SDL_SendKeyboardKey`,
-so the game's hotkey table answers them as it answers a keyboard. Text comes
+so the game's hotkey table answers them as it answers a keyboard.
+
+On Android a game controller, a handheld's own controls or one paired, plays
+the same through SDL's game controller layout, by its labels: L1 and R1 are L
+and R, Start is Plus and Back (Select) is Minus. L2 and R2 are ZL and ZR,
+held from half way pulled until let back below a quarter, or as buttons where
+a handheld has them so: SDL gives those as the joystick's buttons 15 and 16
+only. The keys go in through SDL's `onNativeKeyDown` and `onNativeKeyUp`, the
+way a keyboard plugged into the phone's do. Controllers can come and go while
+the game runs. Every one SDL knows the layout of is heard, since a phone may
+count a keyboard among them, and the sticks of the one used last move the
+pointer and the map. Text comes
 from the system's keyboard (`hal/TextInput`): a chat line or a saved game's
 name brings it up straight away, and what is typed on it arrives as though
 typed, followed by Enter.

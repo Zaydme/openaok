@@ -39,8 +39,8 @@ devices.
 
 ## Then
 
-- [Controls](/guide/controls): the mouse and keyboard, touch, and the Switch's
-  controller.
+- [Controls](/guide/controls): the mouse and keyboard, touch, the Switch's
+  controller and game controllers on Android.
 - [Options](/guide/options): what each option does, including the interface
   sizes and the production queue.
 - [Improvements on the original](/guide/improvements): what OpenAoK adds, such

@@ -79,7 +79,9 @@ fingers to scroll the map, pinch to zoom. This is the same on Android phones,
 iPhones and iPads. The top bar, the panel and the text can each be drawn
 larger, and in widescreen the interface reaches the screen's edges.
 
-On the Nintendo Switch the controller plays as a mouse and the game's hotkeys:
+On the Nintendo Switch the controller plays as a mouse and the game's hotkeys,
+and on Android a game controller, such as a handheld's own controls, plays the
+same:
 
 <p align="center">
   <img src="docs/public/images/switch-controls.svg" width="900" alt="The Switch's controls: the left stick moves the pointer, the right stick scrolls the map and with ZL held zooms, A and B are the left and right mouse buttons, plus is the game menu, minus is chat, and the other buttons are the game's hotkeys">

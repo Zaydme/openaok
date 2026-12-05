@@ -24,6 +24,39 @@ namespace HAL::Pad {
 //   D-pad left, right   slower, faster                     keypad - and +
 //
 // The keys are the game's default hotkeys, pressed as though typed.
+//
+// On Android a game controller, a handheld's own controls or one paired,
+// plays the same by its labels (SDL's game controller layout): L1 and R1 are
+// L and R, L2 and R2 are ZL and ZR, pulled as triggers or pressed as buttons,
+// Start is + and Back (Select) is -.
+
+// The Switch's buttons as SDL's Switch port numbers them (joystick/switch).
+enum Button : int {
+    kA = 0,
+    kB = 1,
+    kX = 2,
+    kY = 3,
+    kL = 6,
+    kR = 7,
+    kZL = 8,
+    kZR = 9,
+    kPlus = 10,
+    kMinus = 11,
+    kLeft = 12,
+    kUp = 13,
+    kRight = 14,
+    kDown = 15,
+};
+
+// The Switch button a game controller's button plays as on Android, by SDL's
+// game controller layout; -1 for one with no part in the controls (a stick
+// pressed, the guide button). L2 and R2 are its triggers.
+int ButtonOf(int controller_button);
+
+// Whether a trigger pulled to `value` (0 to 32767) is held, given whether it
+// was: taken past half way, let go below a quarter, so one resting near the
+// middle does not flicker.
+bool TriggerHeld(int value, bool was);
 
 // Turns the controls on. Left off, every call here does nothing.
 void Enable();

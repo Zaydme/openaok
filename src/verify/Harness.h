@@ -407,6 +407,10 @@ bool CheckArial();
 // after another, and an Easy computer on Black Forest at 200 population keeps
 // the villagers its resign rule asks for. Prints "boarhunt=".
 bool CheckBoarHunt();
+
+// A game controller on Android plays as the Switch's: its buttons by label,
+// its triggers held from half way. Prints "pad=".
+bool CheckPad();
 // A computer player's scout set on two wolves in its town: every swing it
 // begins at one wounds it. Prints "wolves=".
 bool CheckWolves();

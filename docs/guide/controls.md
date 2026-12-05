@@ -69,3 +69,19 @@ The controller plays as a mouse and the game's own hotkeys:
 
 With the pointer moved by the stick, the screen's edges scroll the map as with
 a mouse. Chat and a saved game's name bring up the system keyboard.
+
+## Game controllers on Android
+
+A game controller, a handheld's own controls or one paired over Bluetooth or
+USB, plays as the Switch's controller above, by the names on its buttons:
+
+| On the controller | Plays as |
+|---|---|
+| A, B, X, Y | A, B, X, Y |
+| L1, R1 | L, R |
+| L2, R2 (pulled or pressed) | ZL, ZR |
+| Start | + |
+| Back or Select | − |
+| Sticks, D-pad | The same |
+
+The touch screen keeps working beside it.

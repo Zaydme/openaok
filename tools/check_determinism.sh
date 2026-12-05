@@ -100,6 +100,7 @@ CARCASS="$(echo "$OUTPUT" | grep '^carcass=')"
 CARCASSART="$(echo "$OUTPUT" | grep '^carcassart=')"
 ARIAL="$(echo "$OUTPUT" | grep '^arial=')"
 BOARHUNT="$(echo "$OUTPUT" | grep '^boarhunt=')"
+PAD="$(echo "$OUTPUT" | grep '^pad=')"
 COLOURS="$(echo "$OUTPUT" | grep '^colours=')"
 BUTTONS="$(echo "$OUTPUT" | grep '^buttons=')"
 SEARCH="$(echo "$OUTPUT" | grep '^search=')"
@@ -710,6 +711,12 @@ esac
 case "$BOARHUNT" in
     boarhunt=ok*) echo "boarhunt OK" ;;
     *) echo "BOARHUNT FAILED" >&2; echo "  $BOARHUNT" >&2; STATUS=1 ;;
+esac
+
+# A game controller on Android plays as the Switch's.
+case "$PAD" in
+    pad=ok) echo "pad OK" ;;
+    *) echo "PAD FAILED" >&2; echo "  $PAD" >&2; STATUS=1 ;;
 esac
 
 # Villagers sent at a sheep kill it, take its food within the dat's range and

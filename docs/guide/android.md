@@ -69,4 +69,6 @@ start: make the folder again with that release's source code and choose it, or
 play on with the data already there.
 
 The [controls](/guide/controls#touch) are the touch screen's: tap to click,
-hold to right-click, two fingers to scroll and pinch to zoom.
+hold to right-click, two fingers to scroll and pinch to zoom. A game
+controller, such as a handheld's own controls, plays as the Switch's does
+([game controllers](/guide/controls#game-controllers-on-android)).
