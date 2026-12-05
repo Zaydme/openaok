@@ -2,11 +2,12 @@
 // Serves the web build and relays network games between browsers.
 //
 //   node web/server.js [--port 8080] [--host 127.0.0.1] [--build build-web]
+//                      [--data build-web/OpenAoK-data]
 //
 // A page cannot listen for connections, so a game's host and the players who
 // join it all connect out to this server, which pairs them. It needs nothing
-// beyond Node. Static files are limited to the page, the build and the data
-// the game reads (assets/ and the CD's fonts).
+// beyond Node. Static files are limited to the page, the build and the folder
+// of game data web/package.py makes, served under /data/.
 //
 // The relay, at /relay:
 //   ?host=PORT   opens the room PORT (0: any free number). The server answers
@@ -37,12 +38,18 @@ const MAX_DGRAM = 64 * 1024;
 const MAX_QUEUED = 64 * 1024 * 1024; // what a player sends before the host's end is ready
 
 function options() {
-  const found = { port: 8080, host: '127.0.0.1', build: path.join(ROOT, 'build-web') };
+  const found = {
+    port: 8080,
+    host: '127.0.0.1',
+    build: path.join(ROOT, 'build-web'),
+    data: path.join(ROOT, 'build-web', 'OpenAoK-data'),
+  };
   const args = process.argv.slice(2);
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--port') found.port = parseInt(args[++i], 10);
     else if (args[i] === '--host') found.host = args[++i];
     else if (args[i] === '--build') found.build = path.resolve(args[++i]);
+    else if (args[i] === '--data') found.data = path.resolve(args[++i]);
     else {
       console.error('unknown option ' + args[i]);
       process.exit(2);
@@ -59,8 +66,8 @@ const TYPES = {
   '.js': 'text/javascript; charset=utf-8',
   '.wasm': 'application/wasm',
   '.json': 'application/json',
+  '.txt': 'text/plain; charset=utf-8',
 };
-const DATA_TREES = ['/assets/', '/original_game_1999/SYSTEM/FONTS/'];
 
 // The file a request path names, or null for any path not served.
 function resolve(urlPath) {
@@ -71,13 +78,10 @@ function resolve(urlPath) {
     return null;
   }
   if (p === '/' || p === '/index.html') return path.join(ROOT, 'web', 'index.html');
-  if (p === '/data.json') return path.join(ROOT, 'web', 'data.json');
   if (p === '/OpenAoK.js' || p === '/OpenAoK.wasm') return path.join(opts.build, p.slice(1));
-  for (const tree of DATA_TREES) {
-    if (!p.startsWith(tree)) continue;
-    const base = path.join(ROOT, tree);
-    const full = path.join(ROOT, p);
-    if (full.startsWith(base)) return full;
+  if (p.startsWith('/data/')) {
+    const full = path.join(opts.data, p.slice('/data/'.length));
+    if (full.startsWith(opts.data + path.sep)) return full;
   }
   return null;
 }

@@ -1,14 +1,14 @@
 # Web
 
 OpenAoK in the browser, built with Emscripten (WebAssembly and WebGL). It plays
-from your own copy of the game: the page fetches the prepared data from the
-server it came from and writes it into the browser's file system. Nothing of the
-game is in the build or the repository.
+from your own copy of the game: the page fetches a folder of the game's data,
+made from your CD, from the server it came from and writes it into the
+browser's file system. Nothing of the game is in the build or the repository.
 
 ## Build
 
-With the emsdk active, from the repository root, after the data is prepared
-(`./build.sh` does it):
+With the [emsdk](https://emscripten.org/docs/getting_started/downloads.html)
+active, from the repository root:
 
 ```sh
 mkdir build-web && cd build-web
@@ -21,16 +21,24 @@ low on a machine with 8 GB.
 
 ## Run
 
-```sh
-python3 web/make_manifest.py   # writes web/data.json: the files the page fetches
-```
+With the CD copied into `original_game_1999/` (see the main README):
 
 ```sh
-node web/server.js [--port 8080] [--host 127.0.0.1] [--build build-web]
+python3 web/package.py [--no-sound]
 ```
 
-It serves the page, the build and the data the game reads, and is also the relay
-for network games, so one process does both. Open `http://127.0.0.1:8080/`.
+It prepares the game's data as `build.sh` does and writes
+`build-web/OpenAoK-data/`, the same folder a phone plays from, with
+`manifest.txt` listing every file; the page fetches the files by it. The movies
+are left out, since the page starts the game without them, and `--no-sound`
+leaves out the sound effects, narration and music too, for a smaller download.
+
+```sh
+node web/server.js [--port 8080] [--host 127.0.0.1] [--build build-web] [--data build-web/OpenAoK-data]
+```
+
+It serves the page, the build and the data folder, and is also the relay for
+network games, so one process does both. Open `http://127.0.0.1:8080/`.
 Extra flags go in the address: `index.html?args=--fps,--perf`.
 
 It listens on this machine only. `--host 0.0.0.0` lets others on the network

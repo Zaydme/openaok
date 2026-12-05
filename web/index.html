@@ -34,17 +34,28 @@ function put(FS, path, bytes) {
   FS.writeFile('/' + path, bytes);
 }
 
+// The data folder's manifest.txt (web/package.py): one line per file, its
+// CRC-32, its size and its path.
+async function manifest() {
+  const res = await fetch('data/manifest.txt');
+  if (!res.ok) throw new Error('data/manifest.txt: ' + res.status + '; make the data with web/package.py');
+  return (await res.text()).split('\n').filter(Boolean).map((line) => {
+    const [, size, ...path] = line.split(' ');
+    return { path: path.join(' '), size: Number(size) };
+  });
+}
+
 // Fetches every file the manifest lists, a few at a time.
 async function loadData(FS) {
   const t0 = performance.now();
-  const list = await (await fetch('data.json')).json();
+  const list = await manifest();
   const total = list.reduce((n, f) => n + f.size, 0);
   stats.files = list.length;
   let next = 0;
   async function worker() {
     while (next < list.length) {
       const f = list[next++];
-      const res = await fetch(f.path);
+      const res = await fetch('data/' + f.path.split('/').map(encodeURIComponent).join('/'));
       if (!res.ok) throw new Error(f.path + ': ' + res.status);
       put(FS, f.path, new Uint8Array(await res.arrayBuffer()));
       stats.fetched += f.size;
@@ -54,7 +65,7 @@ async function loadData(FS) {
   }
   await Promise.all(Array.from({ length: 6 }, worker));
   stats.fetchMs = Math.round(performance.now() - t0);
-  FS.mkdir('/build');
+  try { FS.mkdir('/build'); } catch (e) { /* exists */ }
   FS.chdir('/build');
 }
 
