@@ -135,6 +135,7 @@ int Run(int ticks) {
     if (runs("carcass")) ok &= CheckCarcassPanel();
     if (runs("carcassart")) ok &= CheckCarcassArt();
     if (runs("arial")) ok &= CheckArial();
+    if (runs("boarhunt")) ok &= CheckBoarHunt();
     if (runs("wolves")) ok &= CheckWolves();
     if (runs("lobby")) ok &= CheckLobby();
     if (runs("formations")) ok &= CheckFormations();

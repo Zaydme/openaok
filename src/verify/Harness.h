@@ -402,6 +402,11 @@ bool CheckCarcassArt();
 // Arial's files are found in the system's font folders and their subfolders,
 // in any case, Arial before Liberation Sans. Prints "arial=".
 bool CheckArial();
+
+// A computer player's hunters cut the boar they killed before they are sent
+// after another, and an Easy computer on Black Forest at 200 population keeps
+// the villagers its resign rule asks for. Prints "boarhunt=".
+bool CheckBoarHunt();
 // A computer player's scout set on two wolves in its town: every swing it
 // begins at one wounds it. Prints "wolves=".
 bool CheckWolves();

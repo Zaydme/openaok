@@ -99,6 +99,7 @@ HAWKS="$(echo "$OUTPUT" | grep '^hawks=')"
 CARCASS="$(echo "$OUTPUT" | grep '^carcass=')"
 CARCASSART="$(echo "$OUTPUT" | grep '^carcassart=')"
 ARIAL="$(echo "$OUTPUT" | grep '^arial=')"
+BOARHUNT="$(echo "$OUTPUT" | grep '^boarhunt=')"
 COLOURS="$(echo "$OUTPUT" | grep '^colours=')"
 BUTTONS="$(echo "$OUTPUT" | grep '^buttons=')"
 SEARCH="$(echo "$OUTPUT" | grep '^search=')"
@@ -702,6 +703,13 @@ esac
 case "$ARIAL" in
     arial=ok) echo "arial OK" ;;
     *) echo "ARIAL FAILED" >&2; echo "  $ARIAL" >&2; STATUS=1 ;;
+esac
+
+# A computer player's hunters cut the boar they killed before hunting another,
+# and an Easy computer does not starve into resigning.
+case "$BOARHUNT" in
+    boarhunt=ok*) echo "boarhunt OK" ;;
+    *) echo "BOARHUNT FAILED" >&2; echo "  $BOARHUNT" >&2; STATUS=1 ;;
 esac
 
 # Villagers sent at a sheep kill it, take its food within the dat's range and

@@ -564,9 +564,25 @@ void Rebalance(Turn& turn, Sources& sources, std::array<int, 4>& working, const 
     }
 }
 
+// Whether one of the party works a carcass that still holds meat: the boar
+// it killed, which the engine hands it on to.
+bool Cutting(const entt::registry& registry, const std::vector<entt::entity>& party) {
+    for (entt::entity v : party) {
+        if (!registry.valid(v)) continue;
+        const auto* w = registry.try_get<ECS::Components::Worker>(v);
+        if (w == nullptr || !registry.valid(w->target_resource) ||
+            !registry.all_of<ECS::Components::Corpse>(w->target_resource)) {
+            continue;
+        }
+        const auto* meat = registry.try_get<ECS::Components::Resource>(w->target_resource);
+        if (meat != nullptr && meat->current_amount > 0) return true;
+    }
+    return false;
+}
+
 // A boar is food that fights back: it is hunted only by a party of at least
 // sn-minimum-boar-hunt-group-size of the food gatherers, who cut the carcass
-// after.
+// after. No other boar is hunted until they have.
 void HuntBoar(Turn& turn) {
     entt::registry& registry = *turn.registry;
     Brain& brain = *turn.brain;
@@ -584,6 +600,9 @@ void HuntBoar(Turn& turn) {
         }
         return;
     }
+    // Killed: it falls, then the party cuts its carcass.
+    if (registry.valid(brain.boar) && registry.all_of<ECS::Components::Dying>(brain.boar)) return;
+    if (Cutting(registry, brain.hunters)) return;
     brain.boar = entt::null;
     brain.hunters.clear();
     const int party = std::max(1, Sn(turn, Lang::SN::MinimumBoarHuntGroupSize));

@@ -115,7 +115,8 @@ struct Brain {
     int64_t scout_idle_ms = -2;
     std::vector<int64_t> explore_idle_ms;
     std::vector<int64_t> boat_explore_idle_ms;
-    // A boar being hunted, and the party sent after it.
+    // A boar being hunted, and the party sent after it, kept until the party
+    // has cut its carcass.
     entt::entity boar = entt::null;
     std::vector<entt::entity> hunters;
     // Where the scout looks next: a ring about home, round by bearing.
