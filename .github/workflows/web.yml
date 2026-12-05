@@ -1,0 +1,39 @@
+# Builds OpenAoK for a web browser with Emscripten (web/README.md), which
+# needs no game data, so that the browser build keeps building. It publishes
+# nothing: the page plays only from data its player serves themselves.
+name: Web
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  EMSDK_VERSION: 7.0.2
+
+jobs:
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: emsdk
+          key: emsdk-${{ env.EMSDK_VERSION }}
+      - name: Emscripten
+        run: |
+          [ -d emsdk ] || git clone --depth 1 https://github.com/emscripten-core/emsdk.git emsdk
+          emsdk/emsdk install "$EMSDK_VERSION"
+          emsdk/emsdk activate "$EMSDK_VERSION"
+      - name: Build
+        run: |
+          source emsdk/emsdk_env.sh
+          emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF
+          emmake make -C build-web -j2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenAoK-web
+          path: |
+            build-web/OpenAoK.js
+            build-web/OpenAoK.wasm
+            web/
