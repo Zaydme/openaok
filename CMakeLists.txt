@@ -46,8 +46,11 @@ else()
         add_compile_options(-Wno-missing-field-initializers -Wno-psabi)
         add_link_options(-Wno-psabi)
     endif()
-    # Clang names the same warning for designated initializers.
-    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    # Newer Clang (Emscripten's) has the same warning for designated
+    # initializers; an older one would take the option itself for an error.
+    include(CheckCXXCompilerFlag)
+    check_cxx_compiler_flag(-Wmissing-designated-field-initializers OPENAOK_HAS_DESIGNATED_WARNING)
+    if(OPENAOK_HAS_DESIGNATED_WARNING)
         add_compile_options(-Wno-missing-designated-field-initializers)
     endif()
 endif()
