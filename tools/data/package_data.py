@@ -35,19 +35,45 @@ SOUND = ['assets/original/Data/sounds.drs', 'assets/original/Sound', 'assets/ori
 MOVIES = ['original_game_1999/GAME/AVI']
 
 # Arial, which the CD does not carry: the computer's own, or Liberation Sans,
-# which has Arial's metrics.
-ARIAL = [
-    ('/System/Library/Fonts/Supplemental/Arial.ttf', '/System/Library/Fonts/Supplemental/Arial Bold.ttf'),
-    ('/Library/Fonts/Arial.ttf', '/Library/Fonts/Arial Bold.ttf'),
-    ('C:/Windows/Fonts/arial.ttf', 'C:/Windows/Fonts/arialbd.ttf'),
-    ('/usr/share/fonts/truetype/msttcorefonts/Arial.ttf', '/usr/share/fonts/truetype/msttcorefonts/Arial_Bold.ttf'),
-    ('/usr/share/fonts/truetype/msttcorefonts/arial.ttf', '/usr/share/fonts/truetype/msttcorefonts/arialbd.ttf'),
-    ('/usr/share/fonts/TTF/arial.ttf', '/usr/share/fonts/TTF/arialbd.ttf'),
-    ('/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
-     '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'),
-    ('/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf',
-     '/usr/share/fonts/liberation-sans/LiberationSans-Bold.ttf'),
+# which has Arial's metrics. Its files go by several names, compared in any
+# case, under the folders systems keep fonts in (as src/rendering/Text.cpp
+# looks for it).
+ARIAL_FAMILIES = [
+    (['arial.ttf'], ['arial bold.ttf', 'arialbd.ttf', 'arial_bold.ttf']),
+    (['liberationsans-regular.ttf'], ['liberationsans-bold.ttf']),
 ]
+
+
+def font_folders():
+    """The folders this computer keeps fonts in."""
+    home = os.path.expanduser('~')
+    if sys.platform == 'win32':
+        folders = [os.path.join(os.environ.get('WINDIR', 'C:/Windows'), 'Fonts')]
+        if os.environ.get('LOCALAPPDATA'):
+            folders.append(os.path.join(os.environ['LOCALAPPDATA'], 'Microsoft', 'Windows', 'Fonts'))
+        return folders
+    if sys.platform == 'darwin':
+        return ['/System/Library/Fonts/Supplemental', '/Library/Fonts', os.path.join(home, 'Library', 'Fonts')]
+    folders = ['/usr/share/fonts', '/usr/local/share/fonts']
+    if os.environ.get('XDG_DATA_HOME'):
+        folders.append(os.path.join(os.environ['XDG_DATA_HOME'], 'fonts'))
+    return folders + [os.path.join(home, '.local', 'share', 'fonts'), os.path.join(home, '.fonts')]
+
+
+def find_arial(folders):
+    """Arial's regular and bold files under `folders`, or Liberation Sans's:
+    (regular, bold), bold None when the family has no bold file; None when
+    there is neither."""
+    files = {}
+    for folder in folders:
+        for parent, _, names in os.walk(folder):
+            for name in sorted(names):
+                files.setdefault(name.lower(), os.path.join(parent, name))
+    for regular, bold in ARIAL_FAMILIES:
+        found = next((files[n] for n in regular if n in files), None)
+        if found is not None:
+            return found, next((files[n] for n in bold if n in files), None)
+    return None
 
 
 class Packer:
@@ -114,10 +140,11 @@ class Packer:
             src = os.path.join(ROOT, 'original_game_1999', item)
             if os.path.exists(src):
                 self.copy_tree(src, os.path.join(game, 'original_game_1999', item), game)
-        arial = next((pair for pair in ARIAL if all(os.path.exists(p) for p in pair)), None)
+        arial = find_arial(font_folders())
         if arial is not None:
             self.copy(arial[0], os.path.join(game, 'fonts', 'Arial.ttf'))
-            self.copy(arial[1], os.path.join(game, 'fonts', 'Arial Bold.ttf'))
+            if arial[1] is not None:
+                self.copy(arial[1], os.path.join(game, 'fonts', 'Arial Bold.ttf'))
         else:
             print('warning: no Arial or Liberation Sans on this computer; the game will draw without Arial.')
         os.makedirs(os.path.join(game, 'build'), exist_ok=True)

@@ -35,10 +35,12 @@ Names are matched in any case. The `GAME`, `SYSTEM` and `GOODIES` folders are
 renamed to the CD's upper case throughout, so a copy made on a case-sensitive
 disk reads the same as the CD.
 
-Arial, which the CD leaves to Windows, comes from the machine: macOS's own,
-the Microsoft core fonts or Liberation Sans (drawn to Arial's metrics) on
-Linux, or a copy laid beside the data in a folder made for a phone or the
-Switch.
+Arial, which the CD leaves to Windows, comes from the machine: Windows' or
+macOS's own, the Microsoft core fonts or Liberation Sans (drawn to Arial's
+metrics) on Linux, or a copy laid beside the data in a folder made for a phone
+or the Switch. It is looked for anywhere under the system's font folders, its
+files' names in any case (`arial.ttf`, `Arial.TTF`, `Arial Bold.ttf`,
+`arialbd.ttf`), and Liberation Sans only when there is no Arial.
 
 ## From the CD to the engine
 

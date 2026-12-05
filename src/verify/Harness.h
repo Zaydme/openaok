@@ -398,6 +398,10 @@ bool CheckCarcassPanel();
 // remains, rotting, for the dat's decay time; a sheep's leaves none.
 // Prints "carcassart=".
 bool CheckCarcassArt();
+
+// Arial's files are found in the system's font folders and their subfolders,
+// in any case, Arial before Liberation Sans. Prints "arial=".
+bool CheckArial();
 // A computer player's scout set on two wolves in its town: every swing it
 // begins at one wounds it. Prints "wolves=".
 bool CheckWolves();

@@ -8,8 +8,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
 #include <iostream>
+#include <system_error>
 #include <unordered_map>
 #include <vector>
 
@@ -48,29 +52,18 @@ constexpr FaceFile kFaceFiles[] = {
     {"Viner Hand ITC", "VINERITC.TTF", nullptr, nullptr, nullptr},
 };
 
-// Arial was a Windows system font, so it is looked for where systems keep it:
-// macOS's own, the Microsoft core fonts on Linux, and Liberation Sans -- drawn
-// to Arial's metrics -- as the last resort. A phone has none of these: the
-// Android build carries its own copy beside the game's data (game/fonts).
-constexpr const char* kArialRegular[] = {
-    "../fonts/Arial.ttf",
-    "/System/Library/Fonts/Supplemental/Arial.ttf",
-    "/Library/Fonts/Arial.ttf",
-    "/usr/share/fonts/truetype/msttcorefonts/Arial.ttf",
-    "/usr/share/fonts/truetype/msttcorefonts/arial.ttf",
-    "/usr/share/fonts/TTF/arial.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-    "/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf",
+// Arial was a Windows system font, so it is looked for where systems keep
+// their fonts (ArialFolders), and on a phone or the Switch beside the game's
+// data (game/fonts). Its files go by several names, in any case: Windows'
+// own, the Microsoft core fonts' on Linux, macOS's. Liberation Sans, drawn to
+// Arial's metrics, stands in where there is no Arial.
+struct ArialFamily {
+    std::vector<const char*> regular;   // file names, lower case
+    std::vector<const char*> bold;
 };
-constexpr const char* kArialBold[] = {
-    "../fonts/Arial Bold.ttf",
-    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-    "/Library/Fonts/Arial Bold.ttf",
-    "/usr/share/fonts/truetype/msttcorefonts/Arial_Bold.ttf",
-    "/usr/share/fonts/truetype/msttcorefonts/arialbd.ttf",
-    "/usr/share/fonts/TTF/arialbd.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-    "/usr/share/fonts/liberation-sans/LiberationSans-Bold.ttf",
+const ArialFamily kArialFamilies[] = {
+    {{"arial.ttf"}, {"arial bold.ttf", "arialbd.ttf", "arial_bold.ttf"}},
+    {{"liberationsans-regular.ttf"}, {"liberationsans-bold.ttf"}},
 };
 
 struct Glyph {
@@ -107,6 +100,8 @@ struct State {
     FT_Library library = nullptr;
     SDL_Renderer* renderer = nullptr;
     std::string font_dir;
+    bool arial_found = false;    // Arial's files looked for
+    ArialFiles arial;
     std::vector<Face> faces;     // the table first, derived styles after it
     SDL_Texture* atlas = nullptr;
     int atlas_w = 2048;
@@ -121,19 +116,50 @@ State& S() {
     return state;
 }
 
+// The folders Arial is looked for in, the copy beside the game's data first.
+std::vector<std::string> ArialFolders() {
+    std::vector<std::string> out = {"../fonts"};
+#if defined(_WIN32)
+    const char* windows = std::getenv("WINDIR");
+    out.push_back(std::string(windows != nullptr ? windows : "C:/Windows") + "/Fonts");
+    if (const char* local = std::getenv("LOCALAPPDATA")) out.push_back(std::string(local) + "/Microsoft/Windows/Fonts");
+#elif defined(__APPLE__)
+    const char* home = std::getenv("HOME");
+    out.push_back("/System/Library/Fonts/Supplemental");
+    out.push_back("/Library/Fonts");
+    if (home != nullptr) out.push_back(std::string(home) + "/Library/Fonts");
+#else
+    const char* home = std::getenv("HOME");
+    out.push_back("/usr/share/fonts");
+    out.push_back("/usr/local/share/fonts");
+    if (const char* data = std::getenv("XDG_DATA_HOME")) out.push_back(std::string(data) + "/fonts");
+    if (home != nullptr) {
+        out.push_back(std::string(home) + "/.local/share/fonts");
+        out.push_back(std::string(home) + "/.fonts");
+    }
+#endif
+    return out;
+}
+
+const ArialFiles& Arial() {
+    State& s = S();
+    if (!s.arial_found) {
+        s.arial = FindArial(ArialFolders());
+        s.arial_found = true;
+    }
+    return s.arial;
+}
+
 std::string FindFile(const std::string& family, bool bold, bool italic, bool& embolden) {
     embolden = false;
     if (family == "Arial") {
-        for (const char* path : bold ? kArialBold : kArialRegular) {
-            if (FILE* f = std::fopen(path, "rb")) { std::fclose(f); return path; }
-        }
-        if (bold) {
+        const ArialFiles& arial = Arial();
+        if (bold && arial.bold.empty()) {
+            // The missing weight is simulated, as GDI does.
             embolden = true;
-            for (const char* path : kArialRegular) {
-                if (FILE* f = std::fopen(path, "rb")) { std::fclose(f); return path; }
-            }
+            return arial.regular;
         }
-        return {};
+        return bold ? arial.bold : arial.regular;
     }
     for (const FaceFile& file : kFaceFiles) {
         if (family != file.family) continue;
@@ -309,6 +335,35 @@ int Derived(int font, bool bold, bool italic, int percent) {
 }
 
 } // namespace
+
+ArialFiles FindArial(const std::vector<std::string>& folders) {
+    // Every file under the folders by its name in lower case, the first
+    // folder's first.
+    std::unordered_map<std::string, std::string> files;
+    for (const std::string& folder : folders) {
+        std::error_code error;
+        std::filesystem::recursive_directory_iterator it(
+            folder, std::filesystem::directory_options::skip_permission_denied, error);
+        for (; !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
+            std::error_code kind;
+            if (!it->is_regular_file(kind)) continue;
+            std::string name = it->path().filename().string();
+            for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            files.emplace(name, it->path().string());
+        }
+    }
+    const auto find = [&](const std::vector<const char*>& names) {
+        for (const char* name : names) {
+            if (const auto it = files.find(name); it != files.end()) return it->second;
+        }
+        return std::string();
+    };
+    for (const ArialFamily& family : kArialFamilies) {
+        ArialFiles found{find(family.regular), find(family.bold)};
+        if (!found.regular.empty()) return found;
+    }
+    return {};
+}
 
 bool Init(SDL_Renderer* renderer, const std::string& font_dir) {
     State& s = S();

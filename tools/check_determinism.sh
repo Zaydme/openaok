@@ -98,6 +98,7 @@ TCGROUND="$(echo "$OUTPUT" | grep '^tcground=')"
 HAWKS="$(echo "$OUTPUT" | grep '^hawks=')"
 CARCASS="$(echo "$OUTPUT" | grep '^carcass=')"
 CARCASSART="$(echo "$OUTPUT" | grep '^carcassart=')"
+ARIAL="$(echo "$OUTPUT" | grep '^arial=')"
 COLOURS="$(echo "$OUTPUT" | grep '^colours=')"
 BUTTONS="$(echo "$OUTPUT" | grep '^buttons=')"
 SEARCH="$(echo "$OUTPUT" | grep '^search=')"
@@ -695,6 +696,12 @@ esac
 case "$CARCASSART" in
     carcassart=ok*) echo "carcassart OK" ;;
     *) echo "CARCASSART FAILED" >&2; echo "  $CARCASSART" >&2; STATUS=1 ;;
+esac
+
+# Arial is found among the system's fonts whatever case its files' names are in.
+case "$ARIAL" in
+    arial=ok) echo "arial OK" ;;
+    *) echo "ARIAL FAILED" >&2; echo "  $ARIAL" >&2; STATUS=1 ;;
 esac
 
 # Villagers sent at a sheep kill it, take its food within the dat's range and

@@ -6,6 +6,11 @@
 whose `EMPIRES2.EXE` is encrypted. The game plays without hotkeys; everything
 else is prepared as usual.
 
+**"No Arial or Liberation Sans on this computer."** The game draws a few small
+labels in Arial, which the CD does not carry. Install the Microsoft core fonts
+or Liberation Sans (`ttf-liberation` on Arch Linux, `fonts-liberation` on
+Debian and Ubuntu) and make the folder again.
+
 **The data will not prepare.** Check that `original_game_1999/` holds the CD's
 `GAME/`, `SYSTEM/` and `GOODIES/` folders, and that Python 3 and `cabextract`
 are installed. The CD must be the original *The Age of Kings*, version 1.0, not

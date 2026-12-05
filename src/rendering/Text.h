@@ -64,6 +64,18 @@ enum Font : int {
 // from the system. False only if no face at all could be opened.
 bool Init(SDL_Renderer* renderer, const std::string& font_dir);
 
+// Arial's regular and bold files. Liberation Sans stands in for Arial when
+// there is none; `bold` is empty when the family has no bold file.
+struct ArialFiles {
+    std::string regular;
+    std::string bold;
+};
+
+// Arial's files among `folders` and their subfolders, their names compared in
+// any case: the first folder's copy where two have one. Empty when there is
+// neither Arial nor Liberation Sans.
+ArialFiles FindArial(const std::vector<std::string>& folders);
+
 // The cell height of one line, and the baseline's depth into it, in pixels.
 int Height(int font);
 int Ascent(int font);
