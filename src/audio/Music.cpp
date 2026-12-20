@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <string>
 
+#include "audio/CdAudio.h"
 #include "hal/Audio.h"
 
 namespace Audio::Music {
@@ -24,6 +25,7 @@ enum class Mode { None, Menus, Game, Once };
 struct State {
     Mode mode = Mode::None;
     int next_track = 1;   // the playlist's next stream\music%d.mp3
+    int cd_position = -1; // the CD track playing, by position in CdAudio::Tracks
 };
 
 State& S() {
@@ -35,9 +37,16 @@ bool Play(const std::string& name, bool loop) {
     return HAL::Audio::PlayMusic(std::string(kStream) + name, loop);
 }
 
-// The playlist's next track that exists, round from the first again.
+// The playlist's next track that exists, round from the first again: the
+// CD's audio tracks when there is a disc image, else the numbered MP3s.
 bool NextInPlaylist() {
     State& s = S();
+    const auto& cd = CdAudio::Tracks();
+    if (!cd.empty()) {
+        s.cd_position = CdAudio::Next(s.cd_position, static_cast<int>(cd.size()));
+        const CdAudio::Track& track = cd[static_cast<size_t>(s.cd_position)];
+        return HAL::Audio::PlayCdMusic(track.path, track.offset, track.bytes, track.big_endian);
+    }
     for (int tries = 0; tries < 2; ++tries) {
         const std::string name = "MUSIC" + std::to_string(s.next_track) + ".MP3";
         if (std::filesystem::exists(std::string(kStream) + name) && Play(name, false)) {
@@ -69,6 +78,7 @@ void Game() {
     s.mode = Mode::Game;
     HAL::Audio::StopMusic();
     s.next_track = 1;
+    s.cd_position = -1;
     NextInPlaylist();
 }
 

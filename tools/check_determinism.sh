@@ -99,6 +99,7 @@ HAWKS="$(echo "$OUTPUT" | grep '^hawks=')"
 CARCASS="$(echo "$OUTPUT" | grep '^carcass=')"
 CARCASSART="$(echo "$OUTPUT" | grep '^carcassart=')"
 ARIAL="$(echo "$OUTPUT" | grep '^arial=')"
+CDAUDIO="$(echo "$OUTPUT" | grep '^cdaudio=')"
 BOARHUNT="$(echo "$OUTPUT" | grep '^boarhunt=')"
 PAD="$(echo "$OUTPUT" | grep '^pad=')"
 COLOURS="$(echo "$OUTPUT" | grep '^colours=')"
@@ -704,6 +705,12 @@ esac
 case "$ARIAL" in
     arial=ok) echo "arial OK" ;;
     *) echo "ARIAL FAILED" >&2; echo "  $ARIAL" >&2; STATUS=1 ;;
+esac
+
+# The CD's audio tracks are read from their table and play in order, round again.
+case "$CDAUDIO" in
+    cdaudio=ok) echo "cdaudio OK" ;;
+    *) echo "CDAUDIO FAILED" >&2; echo "  $CDAUDIO" >&2; STATUS=1 ;;
 esac
 
 # A computer player's hunters cut the boar they killed before hunting another,

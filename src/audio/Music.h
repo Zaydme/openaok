@@ -3,8 +3,10 @@
 // The music, streamed from the disc's GAME/SOUND/STREAM: OPEN at the menus,
 // a civilisation's theme when it is chosen in the game setup screen (RANDOM
 // for a random civ), CREDITS over the credits, WON1 or LOST when a game ends
-// -- and in a game, the playlist MUSIC1.MP3, MUSIC2.MP3, ... The disc's data
-// carries no playlist files, so a game plays none unless they are put there.
+// -- and in a game, the CD's audio tracks from a disc image beside the CD's
+// files (CdAudio), in order and round again, as the original plays them from
+// the disc. With no image, the playlist MUSIC1.MP3, MUSIC2.MP3, ... in the
+// same folder, which the CD does not carry.
 //
 // Presentation only: nothing here reaches the simulation.
 namespace Audio::Music {

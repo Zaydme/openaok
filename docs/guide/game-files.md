@@ -18,6 +18,18 @@ cp -R /Volumes/AOE2/. original_game_1999/
 The folder then holds `GAME/`, `SYSTEM/` and `GOODIES/`. That is all: the build
 unpacks and converts what it needs.
 
+### The in-game music
+
+The music heard during a game is not in the CD's files: it is an audio track,
+which copying the files leaves behind. If your copy of the CD is a raw disc
+image (a `.cue` file with its `.bin` files), put those in `original_game_1999/`
+as well, beside `GAME/`. The build finds the audio tracks in the image and the
+game plays them from there, as the original plays them from the disc. Without
+an image a game is silent between the other sounds, unless MP3s named
+`MUSIC1.MP3`, `MUSIC2.MP3`, ... are put in `GAME/SOUND/STREAM`.
+
+The phone, tablet, Switch and browser data folders do not carry the image.
+
 ## What is prepared from it
 
 The first build, or the first start on Windows, prepares the game's data in

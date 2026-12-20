@@ -38,13 +38,26 @@ struct Voice {
     int file_id = -1;
 };
 
-// The music: one MP3 at a time, decoded a little ahead of where it plays.
-// The main thread decodes into the stream (PumpMusic); the mixer takes from
-// it.
+// Red Book audio, as a CD's audio tracks hold it.
+constexpr int kCdRate = 44100;
+constexpr int kCdChannels = 2;
+// Bytes of a CD track read from its image at a time: about a tenth of a
+// second, a whole number of stereo samples.
+constexpr size_t kCdChunk = 17640;
+
+// The music: one MP3 at a time, decoded a little ahead of where it plays, or
+// a CD track read raw from a disc image. The main thread decodes into the
+// stream (PumpMusic); the mixer takes from it.
 struct MusicChannel {
     std::vector<uint8_t> file;
     size_t at = 0;
     mp3dec_t decoder{};
+    // A CD track instead: the image, the stretch of it left to read.
+    bool cd = false;
+    std::ifstream image;
+    uint64_t image_at = 0;
+    uint64_t image_end = 0;
+    std::vector<uint8_t> chunk;
     SDL_AudioStream* stream = nullptr;
     int channels = 0;
     int rate = 0;
@@ -340,9 +353,39 @@ namespace {
 
 // Decodes frames of the music file into its stream until about `seconds` of
 // it are waiting. Called with the device unlocked.
+void ReadCdAhead(MusicChannel& music, int ahead) {
+    while (music.decoding) {
+        SDL_LockAudioDevice(g_device.id);
+        const int waiting = SDL_AudioStreamAvailable(music.stream);
+        SDL_UnlockAudioDevice(g_device.id);
+        if (waiting >= ahead) return;
+        const size_t want = static_cast<size_t>(
+            std::min<uint64_t>(kCdChunk, music.image_end - music.image_at));
+        music.image.read(reinterpret_cast<char*>(music.chunk.data()),
+                         static_cast<std::streamsize>(want));
+        const size_t got = static_cast<size_t>(music.image.gcount()) & ~size_t{3};
+        music.image_at += got;
+        if (got > 0) {
+            SDL_LockAudioDevice(g_device.id);
+            SDL_AudioStreamPut(music.stream, music.chunk.data(), static_cast<int>(got));
+            SDL_UnlockAudioDevice(g_device.id);
+        }
+        if (got < want || music.image_at >= music.image_end) {
+            music.decoding = false;
+            SDL_LockAudioDevice(g_device.id);
+            SDL_AudioStreamFlush(music.stream);
+            SDL_UnlockAudioDevice(g_device.id);
+        }
+    }
+}
+
 void DecodeAhead(MusicChannel& music, float seconds) {
     const int ahead = static_cast<int>(seconds * static_cast<float>(g_device.spec.freq)) *
                       g_device.spec.channels * static_cast<int>(sizeof(int16_t));
+    if (music.cd) {
+        ReadCdAhead(music, ahead);
+        return;
+    }
     mp3d_sample_t frame[MINIMP3_MAX_SAMPLES_PER_FRAME];
     int restarts = 0;
     while (music.decoding) {
@@ -396,6 +439,8 @@ void StopChannel(MusicChannel& channel) {
     if (g_device.id != 0) SDL_UnlockAudioDevice(g_device.id);
     channel.file.clear();
     channel.file.shrink_to_fit();
+    channel.cd = false;
+    if (channel.image.is_open()) channel.image.close();
 }
 
 bool StartChannel(MusicChannel& channel, const std::string& path, bool loop) {
@@ -430,6 +475,36 @@ bool ChannelPlaying(const MusicChannel& channel) {
 bool PlayMusic(const std::string& path, bool loop) {
     if (g_device.id == 0) return false;
     return StartChannel(g_device.music, path, loop);
+}
+
+bool PlayCdMusic(const std::string& path, uint64_t offset, uint64_t bytes, bool big_endian) {
+    if (g_device.id == 0) return false;
+    MusicChannel& music = g_device.music;
+    StopChannel(music);
+    music.image.open(path, std::ios::binary);
+    if (!music.image) return false;
+    music.image.seekg(static_cast<std::streamoff>(offset));
+    if (!music.image) return false;
+    music.cd = true;
+    music.image_at = offset;
+    music.image_end = offset + bytes;
+    music.chunk.resize(kCdChunk);
+    music.loop = false;
+    music.decoding = true;
+    SDL_LockAudioDevice(g_device.id);
+    music.stream = SDL_NewAudioStream(big_endian ? AUDIO_S16MSB : AUDIO_S16LSB, kCdChannels,
+                                      kCdRate, g_device.spec.format, g_device.spec.channels,
+                                      g_device.spec.freq);
+    SDL_UnlockAudioDevice(g_device.id);
+    if (music.stream == nullptr) {
+        StopChannel(music);
+        return false;
+    }
+    DecodeAhead(music, 0.5f);
+    SDL_LockAudioDevice(g_device.id);
+    music.active = true;
+    SDL_UnlockAudioDevice(g_device.id);
+    return true;
 }
 
 void StopMusic() { StopChannel(g_device.music); }
