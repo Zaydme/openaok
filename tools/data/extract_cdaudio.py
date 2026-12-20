@@ -33,9 +33,9 @@ OUT = gamedata.path('cdaudio.json')
 SECTOR = 2352            # bytes in a raw CD sector, audio or data
 FRAMES_PER_SECOND = 75   # sectors per second of Red Book audio
 
-# Byte order is measured: a cue sheet has no field for it, and some rips store
-# the samples as the disc does, big-endian. Read in that order, music sits
-# well below full scale; read in the wrong one, it is noise near half of it.
+# Byte order: a MOTOROLA file is big-endian. A BINARY one is measured, as some
+# rips store it big-endian too. Read in the right order, music is quieter than
+# in the wrong one, which is noise near half of full scale.
 PROBE_WINDOW = 8192      # bytes in each window looked at
 PROBE_COUNT = 16         # windows spread over the track
 MIN_LEVEL = 32768 // 4   # below this mean magnitude the track is too quiet to judge
@@ -86,7 +86,8 @@ def needs_swap(fh, offset, length):
             count += 1
     if count == 0 or little // count < MIN_LEVEL:
         return False
-    return big * 2 < little
+    # The right order is the quieter one; the wrong one is always noise.
+    return big < little
 
 
 def find_cue():
@@ -110,7 +111,7 @@ def audio_tracks(cue_path):
     tracks = []
     for i, entry in enumerate(sheet):
         (name, kind), index = entry['file'], entry['index']
-        if entry['type'] != 'AUDIO' or kind != 'BINARY' or 1 not in index:
+        if entry['type'] != 'AUDIO' or kind not in ('BINARY', 'MOTOROLA') or 1 not in index:
             continue
         found = file_in_cd(name)
         if found is None:
@@ -126,7 +127,7 @@ def audio_tracks(cue_path):
         if end <= start:
             continue
         with open(os.path.join(CD, found), 'rb') as image:
-            swap = needs_swap(image, start, end - start)
+            swap = kind == 'MOTOROLA' or needs_swap(image, start, end - start)
         tracks.append({'track': entry['track'], 'file': found, 'offset': start,
                        'bytes': end - start, 'swap': swap})
     return tracks

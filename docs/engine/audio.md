@@ -204,9 +204,10 @@ cannot carry these tracks, but a raw disc image can: with its `.cue` and
 `.bin` files in `original_game_1999/`, `tools/data/extract_cdaudio.py` writes
 `cdaudio.json`, which says for each audio track the image file it is in, where
 its sound starts there (its INDEX 01, past the pregap), how many bytes it
-runs, and whether its samples are stored big-endian. Some rips keep the disc's
-own byte order; it is measured from the sound, as quiet music read in the
-wrong order is loud noise. `Audio::CdAudio` reads the table, leaving out any
+runs, and whether its samples are stored big-endian. A file the cue sheet
+calls `MOTOROLA` is big-endian; for a `BINARY` one the byte order is measured
+from the sound, as music read in the right order is quieter than in the wrong
+one, which is noise. `Audio::CdAudio` reads the table, leaving out any
 track whose file is not there, and `HAL::Audio::PlayCdMusic` streams the track
 from the image, a tenth of a second at a time, never holding it whole. The
 CD's playlist is the original's; the numbered MP3s stand in only when there is
