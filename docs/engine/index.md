@@ -112,7 +112,7 @@ frame loop.
 | `src/editor/` | The scenario editor |
 | `src/scenario/` | Scenario (`.scn`) and campaign (`.cpn`) files: reading and writing |
 | `src/save/` | Saved games and recorded games |
-| `src/hal/` | The platform layer: window, start-up and folders per machine, touch and controller input played as the mouse, the system keyboard, DRS archives and SLP decoding, texture pages, the sound device, sockets, the AVI reader and Indeo 5 decoder |
+| `src/hal/` | The platform layer: window, start-up and folders per machine, touch and controller input played as the mouse, the system keyboard, the CD's cabinet and LZX, DRS archives and SLP decoding, texture pages, the sound device, sockets, the AVI reader and Indeo 5 decoder |
 | `src/verify/` | The headless self-check, one scenario per file |
 | `tools/data/` | Prepares the game data from the original CD |
 | `android/`, `ios/`, `switch/`, `windows/` | The builds for each platform and the data folders made for them |

@@ -12,8 +12,9 @@ or Liberation Sans (`ttf-liberation` on Arch Linux, `fonts-liberation` on
 Debian and Ubuntu) and make the folder again.
 
 **The data will not prepare.** Check that `original_game_1999/` holds the CD's
-`GAME/`, `SYSTEM/` and `GOODIES/` folders, and that Python 3 and `cabextract`
-are installed. The CD must be the original *The Age of Kings*, version 1.0, not
+`GAME/`, `SYSTEM/` and `GOODIES/` folders, and that Python 3, CMake and a C++
+compiler are installed. If the cabinet cannot be unpacked because it is
+damaged, copy `GAME/EMPIRES2.CAB` from the CD again. The CD must be the original *The Age of Kings*, version 1.0, not
 The Conquerors or a later edition.
 
 ## Phones, tablets and the Switch

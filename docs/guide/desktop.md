@@ -9,11 +9,11 @@ minutes. The build prepares the game's data from your CD the first time.
 
 ```sh [macOS]
 # with the Xcode command-line tools
-brew install cmake sdl2 freetype cabextract
+brew install cmake sdl2 freetype
 ```
 
 ```sh [Debian / Ubuntu]
-sudo apt install build-essential cmake python3 libsdl2-dev libfreetype-dev zlib1g-dev cabextract
+sudo apt install build-essential cmake python3 libsdl2-dev libfreetype-dev zlib1g-dev
 ```
 
 :::

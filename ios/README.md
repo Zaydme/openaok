@@ -24,8 +24,7 @@ How it is built).
   Xcode 27 and the iOS 27 SDK work: the app uses the UIKit scene life cycle,
   which that SDK requires.
 - CMake 3.25 or later (`brew install cmake`).
-- Python 3 and `cabextract` to prepare the game's data, as for the desktop
-  build (`brew install cabextract`).
+- Python 3 to prepare the game's data, as for the desktop build.
 - An Apple ID for installing on a device: a free one works through Xcode, and
   AltStore with a free one too. A paid team is needed only for App Store
   distribution.

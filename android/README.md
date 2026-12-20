@@ -15,15 +15,15 @@ Android installs one over the other only after the first is uninstalled.
 
 **2. Make the game's data.** On a computer, download the same release's source
 code (or clone the repository) and copy your CD into its `original_game_1999/`,
-as the main README says. Preparing the data needs Python 3, cabextract, CMake
-and a C++ compiler:
+as the main README says. Preparing the data needs Python 3, CMake and a C++
+compiler:
 
 ```sh
 # macOS (with the Xcode command-line tools)
-brew install cmake cabextract
+brew install cmake
 
 # Debian / Ubuntu
-sudo apt install build-essential cmake python3 zlib1g-dev cabextract
+sudo apt install build-essential cmake python3 zlib1g-dev
 ```
 
 Then:

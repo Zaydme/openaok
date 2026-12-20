@@ -16,7 +16,6 @@ and does nothing on later runs unless the CD's files change or --force is given.
 import argparse
 import os
 import shutil
-import struct
 import subprocess
 import sys
 
@@ -153,65 +152,23 @@ def check_dat():
              'The Conquerors and later editions are not supported.' % (version, DAT_VERSION))
 
 
-def cab_names(cab):
-    """The paths of the files in a cabinet, as it stores them, with / between
-    folders."""
-    with open(cab, 'rb') as fh:
-        data = fh.read()
-    coff_files, = struct.unpack_from('<I', data, 16)
-    count, = struct.unpack_from('<H', data, 28)
-    names = []
-    off = coff_files
-    for _ in range(count):
-        end = data.index(b'\0', off + 16)
-        names.append(data[off + 16:end].decode('latin-1').replace('\\', '/'))
-        off = end + 1
-    return names
-
-
-def placed(cab, into):
-    """Whether every file of `cab` is in `into` where the cabinet puts it,
-    moving any a tool left side by side, without its folders, into place."""
-    for name in cab_names(cab):
-        path = os.path.join(into, *name.split('/'))
-        flat = os.path.join(into, os.path.basename(name))
-        if not os.path.exists(path) and os.path.exists(flat):
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            shutil.move(flat, path)
-        if not os.path.exists(path):
-            return False
-    return True
-
-
-def unpack_cab(cab, into):
-    """Unpacks `cab` whole into `into` with the first tool that can:
-    cabextract, or on Windows its own extrac32, tar or expand."""
-    commands = [['cabextract', '-q', '-d', into, cab]]
-    if os.name == 'nt':
-        commands += [['extrac32', '/Y', '/E', '/L', into, cab],
-                     ['tar', '-xf', cab, '-C', into],
-                     ['expand', '-F:*', cab, into]]
-    for command in commands:
-        if shutil.which(command[0]) is None:
-            continue
-        subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if placed(cab, into):
-            return True
-        shutil.rmtree(into, ignore_errors=True)
-        os.makedirs(into)
-    return False
-
-
 def extract_cab():
+    """Unpacks GAME/EMPIRES2.CAB into assets/original/ with unpack_cab, the
+    engine's own cabinet and LZX reader behind a command line."""
+    sys.path.insert(0, HERE)
+    import datatools  # noqa: E402
+    hal = os.path.join(ROOT, 'src', 'hal')
+    sources = [os.path.join(HERE, 'unpack_cab.cpp')] + [
+        os.path.join(hal, name) for name in ('Cabinet.cpp', 'Cabinet.h', 'Lzx.cpp', 'Lzx.h')]
+    unpacker = datatools.build('unpack_cab', sources, 'a C++ compiler')
     cab = os.path.join(CD, 'GAME', 'EMPIRES2.CAB')
     partial = ORIGINAL + '.partial'
     shutil.rmtree(partial, ignore_errors=True)
     os.makedirs(partial)
-    if not unpack_cab(cab, partial):
-        if os.name == 'nt':
-            fail('GAME/EMPIRES2.CAB could not be unpacked with Windows\' extrac32, tar or expand.')
-        fail('cabextract is needed to unpack GAME/EMPIRES2.CAB. Install it with '
-             '"brew install cabextract" (macOS) or "sudo apt install cabextract" (Debian/Ubuntu).')
+    result = subprocess.run([unpacker, cab, partial], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            encoding='utf-8', errors='replace')
+    if result.returncode != 0:
+        fail('GAME/EMPIRES2.CAB could not be unpacked: %s' % result.stdout.strip())
     shutil.rmtree(ORIGINAL, ignore_errors=True)
     os.rename(partial, ORIGINAL)
 

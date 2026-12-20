@@ -54,7 +54,7 @@ mkdir -p genieutils/extern
 cp -r "win-iconv-$WIN_ICONV_VERSION" genieutils/extern/win-iconv
 cmake -S "$REPO/tools/data" -B "$WORK/data-tools" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$HERE/mingw-w64.cmake" \
     -DCMAKE_BUILD_TYPE=Release -DGENIEUTILS_DIR="$WORK/deps/genieutils"
-cmake --build "$WORK/data-tools" --target dump_dat
+cmake --build "$WORK/data-tools" --target dump_dat unpack_cab
 
 # The game.
 cmake -S "$REPO" -B "$WORK/game" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$HERE/mingw-w64.cmake" \
@@ -67,7 +67,7 @@ OUT="$WORK/OpenAoK"
 rm -rf "$OUT"
 mkdir -p "$OUT/build/data-tools" "$OUT/tools/data" "$OUT/original_game_1999"
 cp "$WORK/game/OpenAoK.exe" "$WINDOWS_PREFIX/bin/SDL2.dll" "$OUT/build/"
-cp "$WORK/data-tools/dump_dat.exe" "$OUT/build/data-tools/"
+cp "$WORK/data-tools/dump_dat.exe" "$WORK/data-tools/unpack_cab.exe" "$OUT/build/data-tools/"
 cp "$REPO"/tools/data/*.py "$OUT/tools/data/"
 cp "$HERE/OpenAoK.bat" "$OUT/"
 cp "$HERE/README.md" "$OUT/README.md"
