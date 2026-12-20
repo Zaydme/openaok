@@ -356,7 +356,8 @@ bool Read(const fs::path& path, Contents& contents, std::string& error) {
 // for file: the LZX folder's three frames through each kind of block, matches
 // round the window's end, and x86 CALL operands (E8) turned back from
 // absolute to relative where the rules say and nowhere else; files in a
-// subfolder and empty ones; and a damaged data block is caught by its sum.
+// subfolder and empty ones; a damaged data block is caught by its sum, and a
+// frame after a short one and a file larger than its folder are refused.
 bool CheckCabinet() {
     // Text from a few words in a fixed order: matches near and far.
     const char* words[] = {"castle ", "villager ", "wood ", "gold ", "stone ", "food ", "monk ",
@@ -434,6 +435,13 @@ bool CheckCabinet() {
     std::vector<uint8_t> damaged = cab;
     damaged[cab.size() - stored.size() - 8 - 100] ^= 0x10;
     Write(root / "damaged.cab", damaged);
+    // The first block says it unpacks to fewer bytes than a frame, so a frame
+    // follows a short one.
+    Write(root / "short.cab", Cabinet(lzx, {100, kFrame, size - 2 * kFrame}, stored, files));
+    // A file says it is larger than the folder's blocks could ever hold.
+    std::vector<Entry> huge = files;
+    huge[1].size = 0xFFFFFFF0u;
+    Write(root / "huge.cab", Cabinet(lzx, {kFrame, kFrame, size - 2 * kFrame}, stored, huge));
 
     std::string verdict;
     Contents contents;
@@ -466,6 +474,14 @@ bool CheckCabinet() {
     Contents ignored;
     if (verdict.empty() && Read(root / "damaged.cab", ignored, error)) {
         verdict = "a damaged data block is read as if whole";
+    }
+    if (verdict.empty() && (Read(root / "short.cab", ignored, error) ||
+                            error.find("follows a short one") == std::string::npos)) {
+        verdict = "a frame after a short one is decoded";
+    }
+    if (verdict.empty() && (Read(root / "huge.cab", ignored, error) ||
+                            error.find("larger than its folder") == std::string::npos)) {
+        verdict = "a file larger than its folder can hold is not refused before decoding";
     }
     fs::remove_all(root, code);
     std::printf("cabinet=%s\n", verdict.empty() ? "ok" : verdict.c_str());

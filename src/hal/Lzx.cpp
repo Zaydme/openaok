@@ -388,6 +388,9 @@ bool Begin(Decoder& d, int window_bits, const uint8_t* input, size_t size) {
 bool DecodeFrame(Decoder& d, uint8_t* out, uint32_t size) {
     if (d.error != nullptr) return false;
     if (size == 0 || size > kFrameSize) return Fail(d, "a frame's size is not LZX's");
+    // Only the last frame may be short: a frame after one would run past the
+    // window's end.
+    if (d.window_pos % kFrameSize != 0) return Fail(d, "a frame follows a short one");
     if (!d.header_read) {
         // Whether E8 translation is on, and for what file size.
         if (Read(d, 1) != 0) {

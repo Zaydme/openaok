@@ -15,6 +15,7 @@ constexpr size_t kFolderSize = 8;
 constexpr size_t kFileSize = 16;
 constexpr size_t kBlockHeaderSize = 8;
 constexpr size_t kMaxName = 1024;
+constexpr uint64_t kMaxBlockUnpacked = 65535;  // a data block's unpacked size is 16 bits
 
 constexpr uint16_t kFlagPrevious = 0x0001;
 constexpr uint16_t kFlagNext = 0x0002;
@@ -128,6 +129,15 @@ bool ExtractFolder(std::ifstream& in, const Archive& archive, uint16_t index, co
     delivery.files.erase(std::remove_if(delivery.files.begin(), delivery.files.end(),
                                         [](const File* f) { return f->size == 0; }),
                          delivery.files.end());
+    // A block unpacks to at most kMaxBlockUnpacked bytes, so no file can lie
+    // past that many per block; checked before any file's bytes are reserved.
+    const uint64_t stream_limit = uint64_t{folder.blocks} * kMaxBlockUnpacked;
+    for (const File* file : delivery.files) {
+        if (uint64_t{file->offset} + file->size > stream_limit) {
+            error = "a file is larger than its folder's blocks can hold";
+            return false;
+        }
+    }
 
     const uint16_t method = folder.compression & kCompressionMask;
     if (method != kStored && method != kLzx) {
