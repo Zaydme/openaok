@@ -55,6 +55,7 @@
 #include "ecs/Units.h"
 #include "core/IsometricMath.h"
 #include "hal/GraphicCache.h"
+#include "audio/CdAudio.h"
 #include "audio/Music.h"
 #include "audio/SoundSystem.h"
 #include "ai/Doctrine.h"
@@ -224,6 +225,8 @@ bool LoadData() {
     // The game's text, by string id.
     Core::Strings::Load("../assets/extracted_data/strings.json");
     Core::Hotkeys::Load("../assets/extracted_data/hotkeys.json");
+    // The CD's audio tracks in a disc image, if there is one: the in-game music.
+    Audio::CdAudio::Load("../assets/extracted_data/cdaudio.json", "../original_game_1999");
     // The random map scripts and AI. Opened before the simulation, whose map
     // generation runs a script, and before the window, since --verify
     // generates a map without one.

@@ -403,6 +403,10 @@ bool CheckCarcassArt();
 // in any case, Arial before Liberation Sans. Prints "arial=".
 bool CheckArial();
 
+// The CD's audio tracks are read from their table, those not in the image
+// left out, and play in order, round again. Prints "cdaudio=".
+bool CheckCdAudio();
+
 // A computer player's hunters cut the boar they killed before they are sent
 // after another, and an Easy computer on Black Forest at 200 population keeps
 // the villagers its resign rule asks for. Prints "boarhunt=".

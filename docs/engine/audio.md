@@ -195,10 +195,25 @@ time on the music channel:
 | A civilisation chosen in the game setup screen | That civilisation's theme, or the random one's |
 | The credits | The credits' track |
 | A game won or lost | The victory or the defeat track |
-| In a game | A playlist of numbered tracks (`MUSIC1.MP3`, `MUSIC2.MP3`, ...) in the same folder, from the first again after the last |
+| In a game | The CD's audio tracks, from a disc image; with none, a playlist of numbered tracks (`MUSIC1.MP3`, `MUSIC2.MP3`, ...) in the same folder. Either way in order, from the first again after the last |
 
-The CD carries no playlist tracks, so a game plays in silence unless they are
-put in that folder. A track is decoded a second or so ahead of where it plays
+The in-game music is on the CD as Red Book audio, not as files: the original
+opens the drive as an MCI CD audio device and plays its tracks from 2 (track 1
+is the data) to the last, round again when they end. A copy of the files
+cannot carry these tracks, but a raw disc image can: with its `.cue` and
+`.bin` files in `original_game_1999/`, `tools/data/extract_cdaudio.py` writes
+`cdaudio.json`, which says for each audio track the image file it is in, where
+its sound starts there (its INDEX 01, past the pregap), how many bytes it
+runs, and whether its samples are stored big-endian. A file the cue sheet
+calls `MOTOROLA` is big-endian; for a `BINARY` one the byte order is measured
+from the sound, as music read in the right order is quieter than in the wrong
+one, which is noise. `Audio::CdAudio` reads the table, leaving out any
+track whose file is not there, and `HAL::Audio::PlayCdMusic` streams the track
+from the image, a tenth of a second at a time, never holding it whole. The
+CD's playlist is the original's; the numbered MP3s stand in only when there is
+no image.
+
+A track is decoded a second or so ahead of where it plays
 (`HAL::Audio::PumpMusic`, once a frame), and the Options' music volume, 0 to
 10, sets the channel's level.
 

@@ -63,6 +63,7 @@ EXTRACTORS = [
     ['extract_techtree.py'],
     ['extract_hotkeys.py'],
     ['extract_connections.py'],
+    ['extract_cdaudio.py'],
 ]
 
 OUTPUTS = [
@@ -72,6 +73,7 @@ OUTPUTS = [
     'assets/extracted_data/strings.json',
     'assets/extracted_data/hotkeys.json',
     'assets/extracted_data/connections.json',
+    'assets/extracted_data/cdaudio.json',
     'assets/sprites/terrain/blendmasks.png',
 ]
 
@@ -132,6 +134,11 @@ def fingerprint():
     parts = ['version %d' % STAMP_VERSION]
     for relative in REQUIRED[:3]:
         parts.append('%s %d' % (relative, os.path.getsize(os.path.join(CD, relative))))
+    # A disc image's cue sheet, for the CD audio: adding or removing one
+    # prepares the data again.
+    for entry in sorted(os.listdir(CD)):
+        if entry.lower().endswith('.cue'):
+            parts.append('%s %d' % (entry, os.path.getsize(os.path.join(CD, entry))))
     return '\n'.join(parts) + '\n'
 
 

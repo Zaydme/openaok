@@ -48,6 +48,11 @@ void SetVolume(float volume);
 // so ahead of where it plays) on a channel of its own, so no sound effect
 // ever takes its place, at its own volume. `loop` starts it over at its end.
 bool PlayMusic(const std::string& path, bool loop);
+// The same channel playing a CD track: Red Book audio (44100 Hz, 16-bit,
+// stereo) read raw from `bytes` of the disc image at `path`, from `offset`,
+// its samples most significant byte first when `big_endian`. Streamed from
+// the file, never held whole.
+bool PlayCdMusic(const std::string& path, uint64_t offset, uint64_t bytes, bool big_endian);
 void StopMusic();
 bool MusicPlaying();
 // Once a frame: keeps the decoding ahead of the playing.

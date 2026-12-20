@@ -30,6 +30,7 @@ editions use different data and are not supported.
 | `GAME/CAMPAIGN` | The campaigns' slide shows: pictures, scripts, palettes | optional |
 | `GOODIES/DEMO.SCN` | The bonus scenario | optional |
 | `DIRECTX/DPLAY.INF` | The name the multiplayer menu gives the TCP/IP connection | optional |
+| A raw disc image (`.cue` and its `.bin` files) | The CD's audio tracks: the in-game music | optional |
 
 Names are matched in any case. The `GAME`, `SYSTEM` and `GOODIES` folders are
 renamed to the CD's upper case throughout, so a copy made on a case-sensitive
@@ -132,6 +133,7 @@ does nothing while that fingerprint matches and every output is in place, unless
 | `extract_techtree.py` | `techtree.json` | The tech tree screen's layout |
 | `extract_hotkeys.py` | `hotkeys.json` | The default hotkeys |
 | `extract_connections.py` | `connections.json` | The TCP/IP connection's name in the multiplayer menu, from `DIRECTX/DPLAY.INF` |
+| `extract_cdaudio.py` | `cdaudio.json` | Where each of the CD's audio tracks lies in a disc image, and its byte order |
 
 At start-up `LoadData` in `src/main.cpp` reads the tables into the modules
 that serve them: `Core::ConfigManager` (units, graphics, shadows, annexes,
