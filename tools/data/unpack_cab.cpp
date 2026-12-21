@@ -7,8 +7,10 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 #include <system_error>
+#include <utility>
 
 #include "hal/Cabinet.h"
 
@@ -45,24 +47,34 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "unpack_cab: %s\n", error.c_str());
         return 1;
     }
+    // Files being written, with their paths: usually one, more when files
+    // share bytes.
+    std::map<const HAL::Cabinet::File*, std::pair<fs::path, std::ofstream>> open;
     size_t written = 0;
     const bool ok = HAL::Cabinet::Extract(
         archive,
-        [&](const HAL::Cabinet::File& file, const std::vector<uint8_t>& bytes) {
-            const fs::path path = Under(root, file.name);
-            if (path.empty()) {
-                std::fprintf(stderr, "unpack_cab: %s leads out of the folder\n", file.name.c_str());
-                return false;
+        [&](const HAL::Cabinet::File& file, uint64_t at, const uint8_t* data, size_t size) {
+            auto& [path, out] = open[&file];
+            if (at == 0) {
+                path = Under(root, file.name);
+                if (path.empty()) {
+                    std::fprintf(stderr, "unpack_cab: %s leads out of the folder\n", file.name.c_str());
+                    return false;
+                }
+                std::error_code code;
+                fs::create_directories(path.parent_path(), code);
+                out.open(path, std::ios::binary | std::ios::trunc);
             }
-            std::error_code code;
-            fs::create_directories(path.parent_path(), code);
-            std::ofstream out(path, std::ios::binary | std::ios::trunc);
-            out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            out.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(size));
+            if (at + size == file.size) out.close();
             if (!out) {
                 std::fprintf(stderr, "unpack_cab: cannot write %s\n", path.string().c_str());
                 return false;
             }
-            ++written;
+            if (at + size == file.size) {
+                open.erase(&file);
+                ++written;
+            }
             return true;
         },
         error);

@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -38,9 +39,13 @@ struct Archive {
 // it is not one this reads.
 bool Open(const std::string& path, Archive& archive, std::string& error);
 
-// Called with each file and its bytes as soon as they are decoded, in order
-// of the files' places in their folders. Returning false stops the reading.
-using Sink = std::function<bool(const File& file, const std::vector<uint8_t>& bytes)>;
+// Called with each file's bytes in pieces as they are decoded: `at` is where
+// `size` bytes from `data` lie in the file. A file's pieces come in order,
+// and one that ends at `file.size` is its last; an empty file comes as one
+// empty piece. Files come in order of their places in their folders, and a
+// file may begin before the one before it is whole. Returning false stops
+// the reading.
+using Sink = std::function<bool(const File& file, uint64_t at, const uint8_t* data, size_t size)>;
 
 // Decodes every file of `archive`, folder by folder. Each data block's
 // checksum, where one is stored, is checked. False, with `error` set, if the

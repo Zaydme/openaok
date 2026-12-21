@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "hal/Cabinet.h"
+#include "hal/Lzx.h"
 
 namespace Verify {
 
@@ -343,8 +344,13 @@ bool Read(const fs::path& path, Contents& contents, std::string& error) {
     if (!HAL::Cabinet::Open(path.string(), archive, error)) return false;
     return HAL::Cabinet::Extract(
         archive,
-        [&](const HAL::Cabinet::File& file, const std::vector<uint8_t>& bytes) {
-            contents[file.name] = bytes;
+        [&](const HAL::Cabinet::File& file, uint64_t at, const uint8_t* data, size_t size) {
+            std::vector<uint8_t>& bytes = contents[file.name];
+            if (at != bytes.size()) {
+                error = file.name + "'s pieces are not in order";
+                return false;
+            }
+            bytes.insert(bytes.end(), data, data + size);
             return true;
         },
         error);
@@ -356,8 +362,9 @@ bool Read(const fs::path& path, Contents& contents, std::string& error) {
 // for file: the LZX folder's three frames through each kind of block, matches
 // round the window's end, and x86 CALL operands (E8) turned back from
 // absolute to relative where the rules say and nowhere else; files in a
-// subfolder and empty ones; a damaged data block is caught by its sum, and a
-// frame after a short one and a file larger than its folder are refused.
+// subfolder and empty ones; the same stream decodes the same given to the
+// decoder a few bytes at a time; a damaged data block is caught by its sum,
+// and a frame after a short one and a file larger than its folder are refused.
 bool CheckCabinet() {
     // Text from a few words in a fixed order: matches near and far.
     const char* words[] = {"castle ", "villager ", "wood ", "gold ", "stone ", "food ", "monk ",
@@ -413,7 +420,9 @@ bool CheckCabinet() {
     const uint32_t size = static_cast<uint32_t>(stream.size());
     PutBlock(lzx, stream, 0, 1001, 3);
     PutBlock(lzx, stream, 1001, 40000, 1);
-    PutBlock(lzx, stream, 40000, size, 2);
+    PutBlock(lzx, stream, 40000, 41000, 2);
+    PutBlock(lzx, stream, 41000, 41501, 3);
+    PutBlock(lzx, stream, 41501, size, 2);
     lzx.bits.Align();
     lzx.frame_ends.push_back(lzx.bits.out.size());  // the last, short frame
 
@@ -471,16 +480,42 @@ bool CheckCabinet() {
             }
         }
     }
-    Contents ignored;
-    if (verdict.empty() && Read(root / "damaged.cab", ignored, error)) {
-        verdict = "a damaged data block is read as if whole";
+    // The LZX stream again, its bytes given to the decoder one to three at a
+    // time, so its input runs dry at every place in a frame.
+    if (verdict.empty()) {
+        size_t given = 0;
+        size_t stretch = 0;
+        HAL::Lzx::Decoder decoder;
+        HAL::Lzx::Begin(decoder, kWindowBits, [&](std::vector<uint8_t>& input) {
+            if (given == lzx.bits.out.size()) return false;
+            const size_t n = std::min<size_t>(1 + stretch++ % 3, lzx.bits.out.size() - given);
+            input.insert(input.end(), lzx.bits.out.begin() + static_cast<std::ptrdiff_t>(given),
+                         lzx.bits.out.begin() + static_cast<std::ptrdiff_t>(given + n));
+            given += n;
+            return true;
+        });
+        std::vector<uint8_t> decoded(size);
+        for (uint32_t at = 0; at < size && verdict.empty(); at += kFrame) {
+            if (!HAL::Lzx::DecodeFrame(decoder, decoded.data() + at, std::min(kFrame, size - at))) {
+                verdict = std::string("the LZX stream given a few bytes at a time cannot be read: ") + decoder.error;
+            }
+        }
+        if (verdict.empty() && decoded != expected) {
+            verdict = "the LZX stream given a few bytes at a time decodes wrong";
+        }
     }
-    if (verdict.empty() && (Read(root / "short.cab", ignored, error) ||
-                            error.find("follows a short one") == std::string::npos)) {
+
+    // Each damaged cabinet is read into contents of its own.
+    if (Contents ignored; verdict.empty() && (Read(root / "damaged.cab", ignored, error) ||
+                                              error.find("checksum") == std::string::npos)) {
+        verdict = "a damaged data block is not caught by its checksum";
+    }
+    if (Contents ignored; verdict.empty() && (Read(root / "short.cab", ignored, error) ||
+                                              error.find("follows a short one") == std::string::npos)) {
         verdict = "a frame after a short one is decoded";
     }
-    if (verdict.empty() && (Read(root / "huge.cab", ignored, error) ||
-                            error.find("larger than its folder") == std::string::npos)) {
+    if (Contents ignored; verdict.empty() && (Read(root / "huge.cab", ignored, error) ||
+                                              error.find("larger than its folder") == std::string::npos)) {
         verdict = "a file larger than its folder can hold is not refused before decoding";
     }
     fs::remove_all(root, code);

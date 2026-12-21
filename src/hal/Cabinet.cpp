@@ -77,37 +77,81 @@ std::string Name(const uint8_t* begin, const uint8_t* end, bool utf8) {
 }
 
 // Hands each file the part of `chunk` (at `start` in its folder's stream)
-// that is its, and each finished file to the sink. `files` are one folder's,
-// ordered by offset; `next` is the first not yet begun.
+// that is its. `files` are one folder's, ordered by offset; `next` is the
+// first not yet begun and `open` those begun and not yet whole, with how
+// much of each has been handed over.
 struct Delivery {
     std::vector<const File*> files;
     size_t next = 0;
-    std::vector<std::pair<const File*, std::vector<uint8_t>>> open;
+    std::vector<std::pair<const File*, uint64_t>> open;
 };
 
 bool Deliver(Delivery& delivery, const uint8_t* chunk, uint64_t start, uint32_t size, const Sink& sink,
              std::string& error) {
     const uint64_t end = start + size;
     while (delivery.next < delivery.files.size() && delivery.files[delivery.next]->offset < end) {
-        const File* file = delivery.files[delivery.next++];
-        delivery.open.emplace_back(file, std::vector<uint8_t>());
-        delivery.open.back().second.reserve(file->size);
+        delivery.open.emplace_back(delivery.files[delivery.next++], 0);
     }
     for (size_t i = 0; i < delivery.open.size();) {
-        auto& [file, bytes] = delivery.open[i];
-        const uint64_t from = std::max<uint64_t>(start, file->offset + bytes.size());
+        auto& [file, done] = delivery.open[i];
+        const uint64_t from = std::max<uint64_t>(start, file->offset + done);
         const uint64_t to = std::min<uint64_t>(end, uint64_t{file->offset} + file->size);
-        if (from < to) bytes.insert(bytes.end(), chunk + (from - start), chunk + (to - start));
-        if (bytes.size() == file->size) {
-            if (!sink(*file, bytes)) {
+        if (from < to) {
+            if (!sink(*file, done, chunk + (from - start), static_cast<size_t>(to - from))) {
                 error = "reading stopped at " + file->name;
                 return false;
             }
+            done += to - from;
+        }
+        if (done == file->size) {
             delivery.open.erase(delivery.open.begin() + static_cast<std::ptrdiff_t>(i));
         } else {
             ++i;
         }
     }
+    return true;
+}
+
+// Reads a folder's data blocks one after another, checking each one's
+// checksum where one is stored.
+struct Blocks {
+    std::ifstream& in;
+    const Archive& archive;
+    const Folder& folder;
+    uint64_t at = 0;
+    uint16_t next = 0;
+    std::string error;
+};
+
+// Appends the next block's bytes to `out`, setting `unpacked` to what they
+// unpack to. False at the folder's end (`error` empty) or on damage.
+bool NextBlock(Blocks& blocks, std::vector<uint8_t>& out, uint16_t& unpacked) {
+    if (blocks.next == blocks.folder.blocks || !blocks.error.empty()) return false;
+    uint8_t header[kBlockHeaderSize];
+    if (!ReadAt(blocks.in, blocks.at, header, kBlockHeaderSize)) {
+        blocks.error = "the cabinet ends inside a folder's data";
+        return false;
+    }
+    const uint32_t stored_sum = U32(header);
+    const uint16_t packed = U16(header + 4);
+    unpacked = U16(header + 6);
+    blocks.at += kBlockHeaderSize + blocks.archive.block_reserve;
+    const size_t first = out.size();
+    out.resize(first + packed);
+    if (!ReadAt(blocks.in, blocks.at, out.data() + first, packed)) {
+        blocks.error = "the cabinet ends inside a folder's data";
+        return false;
+    }
+    blocks.at += packed;
+    if (stored_sum != 0 && Checksum(header + 4, 4, Checksum(out.data() + first, packed, 0)) != stored_sum) {
+        blocks.error = "a data block's checksum is wrong: the cabinet is damaged";
+        return false;
+    }
+    if (unpacked == 0) {
+        blocks.error = "a folder runs on into another cabinet";
+        return false;
+    }
+    ++blocks.next;
     return true;
 }
 
@@ -121,7 +165,7 @@ bool ExtractFolder(std::ifstream& in, const Archive& archive, uint16_t index, co
                      [](const File* a, const File* b) { return a->offset < b->offset; });
     // Empty files are whole before any data.
     for (const File* file : delivery.files) {
-        if (file->size == 0 && !sink(*file, {})) {
+        if (file->size == 0 && !sink(*file, 0, nullptr, 0)) {
             error = "reading stopped at " + file->name;
             return false;
         }
@@ -130,7 +174,7 @@ bool ExtractFolder(std::ifstream& in, const Archive& archive, uint16_t index, co
                                         [](const File* f) { return f->size == 0; }),
                          delivery.files.end());
     // A block unpacks to at most kMaxBlockUnpacked bytes, so no file can lie
-    // past that many per block; checked before any file's bytes are reserved.
+    // past that many per block; checked before anything is decoded.
     const uint64_t stream_limit = uint64_t{folder.blocks} * kMaxBlockUnpacked;
     for (const File* file : delivery.files) {
         if (uint64_t{file->offset} + file->size > stream_limit) {
@@ -145,66 +189,57 @@ bool ExtractFolder(std::ifstream& in, const Archive& archive, uint16_t index, co
         return false;
     }
 
-    // Read the blocks, checking each one's checksum. A stored folder's blocks
-    // are its stream; an LZX folder's are one compressed stream, decoded after.
-    std::vector<uint8_t> compressed;
-    std::vector<uint16_t> frame_sizes;
-    std::vector<uint8_t> block;
-    uint64_t at = folder.data_offset;
+    Blocks blocks{in, archive, folder, folder.data_offset, 0, {}};
     uint64_t stream = 0;
-    for (uint16_t b = 0; b < folder.blocks; ++b) {
-        uint8_t header[kBlockHeaderSize];
-        if (!ReadAt(in, at, header, kBlockHeaderSize)) {
-            error = "the cabinet ends inside a folder's data";
-            return false;
-        }
-        const uint32_t stored_sum = U32(header);
-        const uint16_t packed = U16(header + 4);
-        const uint16_t unpacked = U16(header + 6);
-        at += kBlockHeaderSize + archive.block_reserve;
-        block.resize(packed);
-        if (!ReadAt(in, at, block.data(), packed)) {
-            error = "the cabinet ends inside a folder's data";
-            return false;
-        }
-        at += packed;
-        if (stored_sum != 0 && Checksum(header + 4, 4, Checksum(block.data(), packed, 0)) != stored_sum) {
-            error = "a data block's checksum is wrong: the cabinet is damaged";
-            return false;
-        }
-        if (unpacked == 0) {
-            error = "a folder runs on into another cabinet";
-            return false;
-        }
-        if (method == kStored) {
-            if (packed != unpacked) {
+    if (method == kStored) {
+        // A stored folder's blocks are its stream.
+        std::vector<uint8_t> block;
+        uint16_t unpacked = 0;
+        while (block.clear(), NextBlock(blocks, block, unpacked)) {
+            if (block.size() != unpacked) {
                 error = "a stored block's sizes differ";
                 return false;
             }
             if (!Deliver(delivery, block.data(), stream, unpacked, sink, error)) return false;
             stream += unpacked;
-        } else {
-            compressed.insert(compressed.end(), block.begin(), block.end());
-            frame_sizes.push_back(unpacked);
         }
-    }
-
-    if (method == kLzx) {
+    } else {
+        // An LZX folder's blocks are one compressed stream, each block a frame
+        // of its output. The decoder reads blocks as it needs them, which may
+        // be ahead of the frame it is decoding, so each block's frame size
+        // waits in `sizes` until its frame is decoded.
+        std::vector<uint16_t> sizes;
+        size_t decoded = 0;
         Lzx::Decoder decoder;
         const int window_bits = (folder.compression >> 8) & 0x1F;
-        if (!Lzx::Begin(decoder, window_bits, compressed.data(), compressed.size())) {
+        const bool begun = Lzx::Begin(decoder, window_bits, [&](std::vector<uint8_t>& input) {
+            uint16_t unpacked = 0;
+            if (!NextBlock(blocks, input, unpacked)) return false;
+            sizes.push_back(unpacked);
+            return true;
+        });
+        if (!begun) {
             error = decoder.error;
             return false;
         }
         std::vector<uint8_t> frame(Lzx::kFrameSize);
-        for (const uint16_t size : frame_sizes) {
+        for (uint16_t b = 0; b < folder.blocks; ++b) {
+            // The frame's block has not been read yet: read it ahead.
+            if (decoded == sizes.size() && !Lzx::ReadAhead(decoder)) break;
+            const uint16_t size = sizes[decoded++];
             if (!Lzx::DecodeFrame(decoder, frame.data(), size)) {
-                error = std::string("LZX: ") + decoder.error;
+                // A damaged block the decoder read ahead into says more than
+                // what it made of the bytes it did not get.
+                error = blocks.error.empty() ? std::string("LZX: ") + decoder.error : blocks.error;
                 return false;
             }
             if (!Deliver(delivery, frame.data(), stream, size, sink, error)) return false;
             stream += size;
         }
+    }
+    if (!blocks.error.empty()) {
+        error = blocks.error;
+        return false;
     }
 
     if (delivery.next != delivery.files.size() || !delivery.open.empty()) {

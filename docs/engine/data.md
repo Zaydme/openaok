@@ -160,6 +160,9 @@ A folder's files lie end to end in one stream, which its data blocks hold in
 order. In an LZX folder each block unpacks to a 32,768-byte frame (the last
 may be shorter); the compressed bits run on from block to block, realigned to
 16 bits at each frame's end, so a folder is decoded from its start.
+`Extract` reads the blocks as the decoder needs them and hands each file over
+in pieces as its frames are decoded, so it holds little more than LZX's
+window however large the folder or its files.
 `HAL::Lzx` decodes verbatim, aligned-offset and uncompressed blocks, and turns
 the x86 `CALL` operands (byte `0xE8`) that the compressor made absolute back
 into relative ones in the first 32,768 frames. A block's checksum is its bytes

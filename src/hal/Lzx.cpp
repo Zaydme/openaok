@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 namespace HAL::Lzx {
 
@@ -60,15 +61,54 @@ bool Fail(Decoder& d, const char* why) {
 
 // --- Input bits ----------------------------------------------------------
 
+// Lets go of what lies before `in_pos`. AlignForBytes gives back at most
+// the last word read into `bits`; this is called only before a word is read,
+// or with `bits` empty, so that word is never let go.
+void Compact(Decoder& d) {
+    const size_t cut = std::min(d.in_pos, d.in_size);
+    d.input.erase(d.input.begin(), d.input.begin() + static_cast<std::ptrdiff_t>(cut));
+    d.in_pos -= cut;
+    d.in = d.input.data();
+    d.in_size = d.input.size();
+}
+
+// Asks the source for one more stretch; false, and the input ended, if it
+// has none.
+bool Pull(Decoder& d) {
+    if (!d.input_ended && (!d.source || !d.source(d.input))) d.input_ended = true;
+    d.in = d.input.data();
+    d.in_size = d.input.size();
+    return !d.input_ended;
+}
+
+// Asks the source for more until `want` bytes from `in_pos` are there or
+// it has no more.
+void Fetch(Decoder& d, size_t want) {
+    if (d.input_ended || d.in_pos + want <= d.in_size) return;
+    Compact(d);
+    while (d.in_pos + want > d.in_size && Pull(d)) {
+    }
+}
+
+// The next word when fewer than two bytes are at hand: asks the source for
+// more, and reads zeros for what it does not have.
+[[gnu::noinline]] uint32_t SlowWord(Decoder& d) {
+    Fetch(d, 2);
+    if (d.in_pos + 2 <= d.in_size) {
+        return static_cast<uint32_t>(d.in[d.in_pos]) | static_cast<uint32_t>(d.in[d.in_pos + 1]) << 8;
+    }
+    return d.in_pos < d.in_size ? d.in[d.in_pos] : 0;
+}
+
 // Tops `bits` up to at least 17 bits. Past the input's end it reads zeros;
 // Overrun tells whether any of those were used.
 void Refill(Decoder& d) {
     while (d.bit_count <= 16) {
-        uint32_t word = 0;
-        if (d.in_pos + 1 < d.in_size) {
+        uint32_t word;
+        if (d.in_pos + 2 <= d.in_size) {
             word = static_cast<uint32_t>(d.in[d.in_pos]) | static_cast<uint32_t>(d.in[d.in_pos + 1]) << 8;
-        } else if (d.in_pos < d.in_size) {
-            word = d.in[d.in_pos];
+        } else {
+            word = SlowWord(d);
         }
         d.in_pos += 2;
         d.bits |= word << (16 - d.bit_count);
@@ -249,6 +289,7 @@ bool ReadBlockHeader(Decoder& d) {
     case kBlockUncompressed: {
         d.intel_started = true;
         AlignForBytes(d);
+        Fetch(d, 12);
         if (d.in_pos + 12 > d.in_size) return Fail(d, "the input ends in an uncompressed block's header");
         for (uint32_t& offset : d.r) {
             const uint8_t* p = d.in + d.in_pos;
@@ -370,7 +411,7 @@ void UndoIntel(const Decoder& d, uint8_t* out, uint32_t size) {
 
 } // namespace
 
-bool Begin(Decoder& d, int window_bits, const uint8_t* input, size_t size) {
+bool Begin(Decoder& d, int window_bits, Source source) {
     d = Decoder{};
     if (window_bits < kMinWindowBits || window_bits > kMaxWindowBits) {
         return Fail(d, "the window's size is not one LZX has");
@@ -380,9 +421,12 @@ bool Begin(Decoder& d, int window_bits, const uint8_t* input, size_t size) {
     d.main_elements = static_cast<uint32_t>(kLiterals + kPositionSlots[window_bits - kMinWindowBits] * 8);
     d.main_lengths.assign(d.main_elements + kLengthSafety, 0);
     d.length_lengths.assign(kLengthElements + kLengthSafety, 0);
-    d.in = input;
-    d.in_size = size;
+    d.source = std::move(source);
     return true;
+}
+
+bool ReadAhead(Decoder& d) {
+    return !d.input_ended && Pull(d);
 }
 
 bool DecodeFrame(Decoder& d, uint8_t* out, uint32_t size) {
@@ -410,6 +454,7 @@ bool DecodeFrame(Decoder& d, uint8_t* out, uint32_t size) {
         todo -= run;
         d.block_remaining -= run;
         if (d.block_type == kBlockUncompressed) {
+            Fetch(d, run);
             if (d.in_pos + run > d.in_size) return Fail(d, "the input ends in an uncompressed block");
             std::memcpy(d.window.data() + d.window_pos, d.in + d.in_pos, run);
             d.in_pos += run;
