@@ -265,8 +265,12 @@ struct Entry {
 
 // A cabinet of two folders: `lzx` as written above, cut into a data block
 // per frame, each with its checksum, and `stored` as one block without one.
+// With `carried`, each block but the last ends that many bytes before its
+// frame's bits do, so they run on into the next block; `flip`, when not
+// past the stream, is a byte of it changed after the checksums are taken.
 std::vector<uint8_t> Cabinet(const Writer& lzx, const std::vector<uint32_t>& frame_sizes,
-                             const std::vector<uint8_t>& stored, const std::vector<Entry>& files) {
+                             const std::vector<uint8_t>& stored, const std::vector<Entry>& files,
+                             size_t carried = 0, size_t flip = SIZE_MAX) {
     std::vector<uint8_t> names;
     for (const Entry& file : files) {
         names.resize(names.size() + 16);
@@ -315,7 +319,7 @@ std::vector<uint8_t> Cabinet(const Writer& lzx, const std::vector<uint32_t>& fra
     cab.insert(cab.end(), names.begin(), names.end());
     size_t start = 0;
     for (size_t f = 0; f < frame_sizes.size(); ++f) {
-        const size_t end = lzx.frame_ends[f];
+        const size_t end = f + 1 < frame_sizes.size() ? lzx.frame_ends[f] - carried : lzx.frame_ends[f];
         std::vector<uint8_t> sizes;
         Put16(sizes, static_cast<uint32_t>(end - start));
         Put16(sizes, frame_sizes[f]);
@@ -323,6 +327,7 @@ std::vector<uint8_t> Cabinet(const Writer& lzx, const std::vector<uint32_t>& fra
         cab.insert(cab.end(), sizes.begin(), sizes.end());
         cab.insert(cab.end(), lzx.bits.out.begin() + static_cast<std::ptrdiff_t>(start),
                    lzx.bits.out.begin() + static_cast<std::ptrdiff_t>(end));
+        if (flip >= start && flip < end) cab[cab.size() - (end - flip)] ^= 0x10;
         start = end;
     }
     Put32(cab, 0);
@@ -363,8 +368,10 @@ bool Read(const fs::path& path, Contents& contents, std::string& error) {
 // round the window's end, and x86 CALL operands (E8) turned back from
 // absolute to relative where the rules say and nowhere else; files in a
 // subfolder and empty ones; the same stream decodes the same given to the
-// decoder a few bytes at a time; a damaged data block is caught by its sum,
-// and a frame after a short one and a file larger than its folder are refused.
+// decoder a few bytes at a time, and with frames running on into the next
+// block; a damaged data block is caught by its sum, nothing decoded from it
+// handed over; and a frame after a short one and a file larger than its
+// folder are refused.
 bool CheckCabinet() {
     // Text from a few words in a fixed order: matches near and far.
     const char* words[] = {"castle ", "villager ", "wood ", "gold ", "stone ", "food ", "monk ",
@@ -451,6 +458,12 @@ bool CheckCabinet() {
     std::vector<Entry> huge = files;
     huge[1].size = 0xFFFFFFF0u;
     Write(root / "huge.cab", Cabinet(lzx, {kFrame, kFrame, size - 2 * kFrame}, stored, huge));
+    // Each frame's last bits in the next block, and then the first frame's
+    // last bytes damaged there: no byte of that frame may be handed over.
+    const size_t carried = 6;
+    Write(root / "carried.cab", Cabinet(lzx, {kFrame, kFrame, size - 2 * kFrame}, stored, files, carried));
+    Write(root / "carried-damaged.cab", Cabinet(lzx, {kFrame, kFrame, size - 2 * kFrame}, stored, files, carried,
+                                                lzx.frame_ends[0] - carried / 2));
 
     std::string verdict;
     Contents contents;
@@ -503,6 +516,16 @@ bool CheckCabinet() {
         if (verdict.empty() && decoded != expected) {
             verdict = "the LZX stream given a few bytes at a time decodes wrong";
         }
+    }
+
+    if (Contents carried_contents; verdict.empty() && (!Read(root / "carried.cab", carried_contents, error) ||
+                                                       carried_contents != contents)) {
+        verdict = "a frame whose bits run on into the next block is not read as it is";
+    }
+    if (Contents ignored; verdict.empty() && (Read(root / "carried-damaged.cab", ignored, error) ||
+                                              error.find("checksum") == std::string::npos ||
+                                              !ignored["a.bin"].empty())) {
+        verdict = "a frame read on into a damaged block is handed over";
     }
 
     // Each damaged cabinet is read into contents of its own.

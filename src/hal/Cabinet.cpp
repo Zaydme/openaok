@@ -124,7 +124,8 @@ struct Blocks {
 };
 
 // Appends the next block's bytes to `out`, setting `unpacked` to what they
-// unpack to. False at the folder's end (`error` empty) or on damage.
+// unpack to. False at the folder's end (`error` empty) or on damage, with
+// `out` as it was.
 bool NextBlock(Blocks& blocks, std::vector<uint8_t>& out, uint16_t& unpacked) {
     if (blocks.next == blocks.folder.blocks || !blocks.error.empty()) return false;
     uint8_t header[kBlockHeaderSize];
@@ -139,15 +140,18 @@ bool NextBlock(Blocks& blocks, std::vector<uint8_t>& out, uint16_t& unpacked) {
     const size_t first = out.size();
     out.resize(first + packed);
     if (!ReadAt(blocks.in, blocks.at, out.data() + first, packed)) {
+        out.resize(first);
         blocks.error = "the cabinet ends inside a folder's data";
         return false;
     }
     blocks.at += packed;
     if (stored_sum != 0 && Checksum(header + 4, 4, Checksum(out.data() + first, packed, 0)) != stored_sum) {
+        out.resize(first);
         blocks.error = "a data block's checksum is wrong: the cabinet is damaged";
         return false;
     }
     if (unpacked == 0) {
+        out.resize(first);
         blocks.error = "a folder runs on into another cabinet";
         return false;
     }
