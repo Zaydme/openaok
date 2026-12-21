@@ -54,7 +54,7 @@ flowchart LR
     loose["AVI, SOUND, CAMPAIGN,<br/>FONTS, GOODIES"]
   end
   subgraph prep["prepare_data.py"]
-    unpack["cabextract"]
+    unpack["unpack_cab<br/>(hal/Cabinet)"]
     dump["dump_dat<br/>(genieutils)"]
     extract["extract_*.py"]
   end
@@ -101,8 +101,9 @@ on its first start, and the packaging scripts for Android, iOS and the Switch
 before they lay out their folders. It:
 
 1. checks for the required files, and notes which optional ones are missing;
-2. unpacks `GAME/EMPIRES2.CAB` into `assets/original/` with `cabextract`, or on
-   Windows with its own `extrac32`, `tar` or `expand`;
+2. builds the cabinet unpacker (`tools/data/unpack_cab.cpp`, on the engine's
+   `hal/Cabinet` and `hal/Lzx`) and unpacks `GAME/EMPIRES2.CAB` with it into
+   `assets/original/`;
 3. writes the game's palette, entry 50500 of `interfac.drs`, to
    `assets/original/interfac_extracted/50500.bina`;
 4. builds the dat dumper (`tools/data/dump_dat.cpp`, against
@@ -139,6 +140,34 @@ animations, interface, terrain, building art), `Core::Rules`, `Core::Media`,
 `AI::Doctrine`, `Core::Strings` and `Core::Hotkeys`. The multiplayer menu
 reads `connections.json` as the screens start, and the tech tree screen reads
 `techtree.json` the first time it is shown.
+
+## The cabinet
+
+`GAME/EMPIRES2.CAB` is a Microsoft cabinet: a header, a table of folders, a
+table of files, then each folder's data. The 1.0 CD's keeps all its files
+(534 on the US disc) in one folder, compressed with LZX in a 2 MB window.
+`HAL::Cabinet` (`Open`, `Extract`) reads it; `tools/data/unpack_cab` writes
+its files out.
+
+| Part | Holds |
+|---|---|
+| Header (36 bytes) | `MSCF`, the cabinet's size, where the files' table starts, the number of folders and of files, flags (reserved space; a cabinet of a set, which is not read) |
+| Folder (8 bytes each) | Where its data blocks start, how many there are, its compression: the low 4 bits 0 stored or 3 LZX, bits 8-12 LZX's window as a power of two |
+| File (16 bytes, then its name) | Its size, its offset in its folder's stream, its folder, date, time, attributes (`0x80`: the name is UTF-8), then the name up to a zero byte, `\` between folders |
+| Data block (8 bytes, then its bytes) | A checksum (0 for none), its packed and unpacked sizes |
+
+A folder's files lie end to end in one stream, which its data blocks hold in
+order. In an LZX folder each block unpacks to a 32,768-byte frame (the last
+may be shorter); the compressed bits run on from block to block, realigned to
+16 bits at each frame's end, so a folder is decoded from its start.
+`Extract` reads the blocks as the decoder needs them and hands each file over
+in pieces as its frames are decoded, so it holds little more than LZX's
+window however large the folder or its files.
+`HAL::Lzx` decodes verbatim, aligned-offset and uncompressed blocks, and turns
+the x86 `CALL` operands (byte `0xE8`) that the compressor made absolute back
+into relative ones in the first 32,768 frames. A block's checksum is its bytes
+XORed as 32-bit little-endian words, then its two sizes, and is checked
+wherever one is stored.
 
 ## DRS archives
 

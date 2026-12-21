@@ -15,7 +15,7 @@ SD card's root. It holds `switch/openaok/OpenAoK.nro` and the licenses.
 
 Download the same release's source code (or clone the repository) and copy your
 CD into its `original_game_1999/`. Preparing the data needs Python 3,
-cabextract, CMake and a C++ compiler, as for [Android](/guide/android#_2-make-the-game-s-data).
+CMake and a C++ compiler, as for [Android](/guide/android#_2-make-the-game-s-data).
 Then, with the card in the computer:
 
 ```sh

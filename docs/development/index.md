@@ -34,14 +34,14 @@ a later edition. More on which files are needed in
 ## macOS and Linux
 
 The desktop build needs a C++20 compiler, CMake 3.20 or later, SDL 2, FreeType,
-Python 3 and `cabextract`, and zlib for the data tools:
+Python 3, and zlib for the data tools:
 
 ```sh
 # macOS (with the Xcode command-line tools)
-brew install cmake sdl2 freetype cabextract
+brew install cmake sdl2 freetype
 
 # Debian / Ubuntu
-sudo apt install build-essential cmake python3 libsdl2-dev libfreetype-dev zlib1g-dev cabextract
+sudo apt install build-essential cmake python3 libsdl2-dev libfreetype-dev zlib1g-dev
 ```
 
 Then build:
@@ -105,9 +105,9 @@ It needs `GAME/EMPIRES2.CAB`, `GAME/DATA/EMPIRES2.DAT`, `GAME/LANGUAGE.DLL`,
 `GAME/EMPIRES2.EXE` and `SYSTEM/FONTS`. When the movies, the music, the
 campaigns' narration or the bonus scenario are missing, it says so, and the
 game runs without them. The dat is read by a small C++ helper, `dump_dat`,
-built on first use into `build/data-tools/` with CMake. The cabinet is unpacked
-with `cabextract`, or on Windows with the system's own `extrac32`, `tar` or
-`expand` when `cabextract` is not there.
+and the cabinet unpacked by another, `unpack_cab` (the engine's own cabinet and
+LZX reader, `hal/Cabinet`); both are built on first use into
+`build/data-tools/` with CMake.
 
 The first build takes about a minute longer while this runs. Later runs do
 nothing unless the CD's files change, the preparation's version moves, or
@@ -161,7 +161,7 @@ installing it is in [Android](/guide/android).
 ## iPhone and iPad
 
 The iOS build needs a Mac with Xcode 15 or later (opened once, so its licence
-is accepted), CMake 3.25 or later, and for the data Python 3 and `cabextract`.
+is accepted), CMake 3.25 or later, and for the data Python 3.
 It builds for `arm64`, iOS 15 and later.
 
 ```sh

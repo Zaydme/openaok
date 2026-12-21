@@ -10,8 +10,8 @@ computer from your own CD and copy to the SD card beside it.
 
 - A Switch that runs homebrew.
 - On a computer: your copy of the original CD in `original_game_1999/`, and
-  the tools that prepare it (Python 3, CMake, a C++ compiler and `cabextract`;
-  see the main README).
+  the tools that prepare it (Python 3, CMake and a C++ compiler; see the
+  main README).
 - The `.nro`: a release's, from the
   [releases](https://github.com/Zaydme/openaok/releases), or, to build it
   yourself, one of:

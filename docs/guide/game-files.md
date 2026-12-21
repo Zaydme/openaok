@@ -23,8 +23,7 @@ unpacks and converts what it needs.
 The first build, or the first start on Windows, prepares the game's data in
 `assets/`:
 
-- the CD's archives and files, unpacked from its cabinets (with `cabextract`,
-  or on Windows its own tools);
+- the CD's archives and files, unpacked from its cabinet;
 - the rule tables of the dat file and the strings of LANGUAGE.DLL, converted to
   JSON;
 - the game's palette, the terrain blending masks and the default hotkeys.

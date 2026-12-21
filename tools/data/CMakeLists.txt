@@ -1,5 +1,5 @@
-# The dat dumper: reads EMPIRES2.DAT through genieutils and prints the tables
-# the extractors use as JSON. Built by datfile.py.
+# The data tools, built by datatools.py. The dat dumper reads EMPIRES2.DAT
+# through genieutils and prints the tables the extractors use as JSON.
 cmake_minimum_required(VERSION 3.16)
 project(OpenAoKDataTools CXX C)
 
@@ -20,3 +20,12 @@ if(MINGW)
     target_link_options(dump_dat PRIVATE -static-libgcc -static-libstdc++ -static)
 endif()
 target_link_libraries(dump_dat PRIVATE genieutils)
+
+# The cabinet unpacker: the engine's cabinet and LZX readers behind a command
+# line. Built by prepare_data.py.
+set(ENGINE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../src")
+add_executable(unpack_cab unpack_cab.cpp ${ENGINE_SOURCE_DIR}/hal/Cabinet.cpp ${ENGINE_SOURCE_DIR}/hal/Lzx.cpp)
+target_include_directories(unpack_cab PRIVATE ${ENGINE_SOURCE_DIR})
+if(MINGW)
+    target_link_options(unpack_cab PRIVATE -static-libgcc -static-libstdc++ -static)
+endif()
